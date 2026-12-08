@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using CatFeeder.Core.Models;
+using CatFeeder.Core.Services;
 
 namespace CatFeeder.Storage;
 
@@ -23,9 +24,9 @@ internal static class StateValidator
             Fail("в состоянии нет администратора.");
         }
 
-        if (state.SimulationSpeedMultiplier <= 0)
+        if (!SimulationSpeeds.IsAllowed(state.SimulationSpeedMultiplier))
         {
-            Fail("скорость симуляции должна быть положительной.");
+            Fail("недопустимая скорость симуляции.");
         }
 
         var userIds = new HashSet<Guid>();
