@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "name": "Шаблон: утро и вечер",
+  "cycleDays": 1,
+  "feedings": [
+    {
+      "day": 1,
+      "time": "08:00",
+      "portions": 2,
+      "targetGrams": 25
+    },
+    {
+      "day": 1,
+      "time": "18:30",
+      "portions": 3,
+      "targetGrams": 35
+    }
+  ]
+}
