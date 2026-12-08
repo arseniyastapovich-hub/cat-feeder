@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>CatFeeder.WinForms</RootNamespace>
+    <AssemblyName>CatFeeder.WinForms</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CatFeeder.Core\CatFeeder.Core.csproj" />
+    <ProjectReference Include="..\CatFeeder.Storage\CatFeeder.Storage.csproj" />
+  </ItemGroup>
+
+</Project>
