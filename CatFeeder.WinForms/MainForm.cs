@@ -181,11 +181,13 @@ public sealed class MainForm : Form
     {
         return new Label
         {
+            AutoSize = false,
             Dock = DockStyle.Fill,
             Font = new Font("Segoe UI Semibold", 12F),
             ForeColor = Color.FromArgb(33, 47, 61),
             TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true
+            AutoEllipsis = true,
+            UseCompatibleTextRendering = false
         };
     }
 
@@ -239,15 +241,15 @@ public sealed class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
 
         _feederGrid = CreateGrid();
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "name", HeaderText = "Название", FillWeight = 20 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "owner", HeaderText = "Владелец", FillWeight = 12 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "type", HeaderText = "Тип", FillWeight = 12 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "hopper", HeaderText = "Бак, г", FillWeight = 12 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "bowl", HeaderText = "Миска, г", FillWeight = 9 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "labels", HeaderText = "Метки", FillWeight = 17 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "schedule", HeaderText = "Расписание", FillWeight = 18 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "state", HeaderText = "Состояние", FillWeight = 17 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "sensors", HeaderText = "Датчики", FillWeight = 12 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "name", HeaderText = "Название", FillWeight = 18 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "owner", HeaderText = "Владелец", FillWeight = 11 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "type", HeaderText = "Тип", FillWeight = 11 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "hopper", HeaderText = "Бак, г", FillWeight = 11 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "bowl", HeaderText = "Миска, г", FillWeight = 8 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "labels", HeaderText = "Метки", FillWeight = 15 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "schedule", HeaderText = "Расписание", FillWeight = 20 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "state", HeaderText = "Состояние", FillWeight = 16 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "sensors", HeaderText = "Датчики", FillWeight = 15 });
         _feederGrid.CellDoubleClick += (_, e) =>
         {
             if (e.RowIndex >= 0 && !_isAdmin)
@@ -265,14 +267,10 @@ public sealed class MainForm : Form
             Padding = new Padding(0, 8, 0, 0)
         };
 
-        _feedButton = new Button { Text = "Ручная выдача...", Width = 140, Height = 32 };
-        _feedButton.Click += FeedButton_Click;
-        _replenishButton = new Button { Text = "Пополнить бак...", Width = 140, Height = 32 };
-        _replenishButton.Click += ReplenishButton_Click;
-        _labelsButton = new Button { Text = "Метки...", Width = 100, Height = 32 };
-        _labelsButton.Click += LabelsButton_Click;
-        var refreshButton = new Button { Text = "Обновить", Width = 100, Height = 32 };
-        refreshButton.Click += (_, _) => RefreshAll();
+        _feedButton = CreateActionButton("Ручная выдача...", FeedButton_Click);
+        _replenishButton = CreateActionButton("Пополнить бак...", ReplenishButton_Click);
+        _labelsButton = CreateActionButton("Метки...", LabelsButton_Click);
+        var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
 
         if (!_isAdmin)
         {
@@ -314,18 +312,12 @@ public sealed class MainForm : Form
             Padding = new Padding(0, 8, 0, 0)
         };
 
-        _newScheduleButton = new Button { Text = "Создать...", Width = 105, Height = 32 };
-        _newScheduleButton.Click += NewScheduleButton_Click;
-        _editScheduleButton = new Button { Text = "Изменить...", Width = 110, Height = 32 };
-        _editScheduleButton.Click += EditScheduleButton_Click;
-        _assignScheduleButton = new Button { Text = "Назначить...", Width = 115, Height = 32 };
-        _assignScheduleButton.Click += AssignScheduleButton_Click;
-        var importButton = new Button { Text = "Импорт...", Width = 100, Height = 32 };
-        importButton.Click += ImportScheduleButton_Click;
-        var exportButton = new Button { Text = "Экспорт...", Width = 100, Height = 32 };
-        exportButton.Click += ExportScheduleButton_Click;
-        var refreshButton = new Button { Text = "Обновить", Width = 100, Height = 32 };
-        refreshButton.Click += (_, _) => RefreshAll();
+        _newScheduleButton = CreateActionButton("Создать...", NewScheduleButton_Click);
+        _editScheduleButton = CreateActionButton("Изменить...", EditScheduleButton_Click);
+        _assignScheduleButton = CreateActionButton("Назначить...", AssignScheduleButton_Click);
+        var importButton = CreateActionButton("Импорт...", ImportScheduleButton_Click);
+        var exportButton = CreateActionButton("Экспорт...", ExportScheduleButton_Click);
+        var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
 
         if (!_isAdmin)
         {
@@ -370,10 +362,8 @@ public sealed class MainForm : Form
             WrapContents = false,
             Padding = new Padding(0, 8, 0, 0)
         };
-        var exportButton = new Button { Text = "Экспорт CSV...", Width = 130, Height = 32 };
-        exportButton.Click += ExportJournalButton_Click;
-        var refreshButton = new Button { Text = "Обновить", Width = 100, Height = 32 };
-        refreshButton.Click += (_, _) => RefreshAll();
+        var exportButton = CreateActionButton("Экспорт CSV...", ExportJournalButton_Click);
+        var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
         buttons.Controls.Add(exportButton);
         buttons.Controls.Add(refreshButton);
         layout.Controls.Add(buttons, 0, 1);
@@ -424,12 +414,9 @@ public sealed class MainForm : Form
             WrapContents = false,
             Padding = new Padding(0, 8, 0, 0)
         };
-        var registerButton = new Button { Text = "Зарегистрировать владельца...", Width = 210, Height = 32 };
-        registerButton.Click += RegisterOwnerButton_Click;
-        var addFeederButton = new Button { Text = "Добавить кормушку...", Width = 165, Height = 32 };
-        addFeederButton.Click += AddFeederButton_Click;
-        var refreshButton = new Button { Text = "Обновить", Width = 100, Height = 32 };
-        refreshButton.Click += (_, _) => RefreshAll();
+        var registerButton = CreateActionButton("Зарегистрировать владельца...", RegisterOwnerButton_Click);
+        var addFeederButton = CreateActionButton("Добавить кормушку...", AddFeederButton_Click);
+        var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
         userButtons.Controls.Add(registerButton);
         userButtons.Controls.Add(addFeederButton);
         userButtons.Controls.Add(refreshButton);
@@ -478,6 +465,26 @@ public sealed class MainForm : Form
 
         _adminPage.Controls.Add(layout);
         LoadSpeedCombo();
+    }
+
+    private static Button CreateActionButton(string text, EventHandler? onClick = null)
+    {
+        var button = new Button
+        {
+            Text = text,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(96, 32),
+            Margin = new Padding(0, 0, 8, 0),
+            Padding = new Padding(8, 0, 8, 0)
+        };
+
+        if (onClick is not null)
+        {
+            button.Click += onClick;
+        }
+
+        return button;
     }
 
     private static BufferedDataGridView CreateGrid()
@@ -588,7 +595,20 @@ public sealed class MainForm : Form
     {
         _userValueLabel.Text = $"{_user.DisplayName} ({DisplayNames.Role(_user.Role)})";
         _timeValueLabel.Text = _system.State.SimulationTime.ToString("dd.MM.yyyy HH:mm:ss");
-        _speedValueLabel.Text = SimulationSpeeds.GetTitle(_system.State.SimulationSpeedMultiplier);
+        _speedValueLabel.Text = GetSpeedHeaderText(_system.State.SimulationSpeedMultiplier);
+    }
+
+    private static string GetSpeedHeaderText(int multiplier)
+    {
+        return multiplier switch
+        {
+            1 => "1× · реальное время",
+            60 => "60× · 1 мин/сек",
+            180 => "180× · 3 мин/сек",
+            720 => "720× · 1 час / 5 сек",
+            3600 => "3600× · 1 час/сек",
+            _ => $"{multiplier}×"
+        };
     }
 
     private void UpdateStatus()
@@ -663,6 +683,8 @@ public sealed class MainForm : Form
             sensors.Add("Миска пуста");
         }
 
+        var sensorsText = sensors.Count == 0 ? "—" : string.Join(" · ", sensors);
+
         row.Cells[0].Value = feeder.Name;
         row.Cells[1].Value = ownerName;
         row.Cells[2].Value = DisplayNames.FeederTypeName(feeder.Type);
@@ -671,7 +693,16 @@ public sealed class MainForm : Form
         row.Cells[5].Value = labels;
         row.Cells[6].Value = scheduleName;
         row.Cells[7].Value = state;
-        row.Cells[8].Value = sensors.Count == 0 ? "—" : string.Join(" · ", sensors);
+        row.Cells[8].Value = sensorsText;
+
+        row.Cells[0].ToolTipText = feeder.Name;
+        row.Cells[1].ToolTipText = ownerName;
+        row.Cells[2].ToolTipText = DisplayNames.FeederTypeName(feeder.Type);
+        row.Cells[5].ToolTipText = labels;
+        row.Cells[6].ToolTipText = scheduleName;
+        row.Cells[7].ToolTipText = state;
+        row.Cells[8].ToolTipText = sensorsText;
+
         row.DefaultCellStyle.BackColor = feeder.ActiveFeeding is null
             ? Color.White
             : Color.FromArgb(255, 248, 224);
