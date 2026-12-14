@@ -30,6 +30,10 @@ public sealed class MainForm : Form
     private BufferedDataGridView _feederGrid = null!;
     private BufferedDataGridView _scheduleGrid = null!;
     private BufferedDataGridView _journalGrid = null!;
+    private ProgressBar _hopperProgress = null!;
+    private Label _feederDetails = null!;
+    private ComboBox _journalFeederFilter = null!;
+    private ComboBox _journalActionFilter = null!;
     private BufferedDataGridView? _usersGrid;
 
     private Button _feedButton = null!;
@@ -42,6 +46,7 @@ public sealed class MainForm : Form
     private ComboBox? _speedCombo;
     private bool _loadingSpeed;
     private bool _logoutRequested;
+    private bool _simulationPaused;
     private int _tickCounter;
 
     public MainForm(AppController controller, User user)
@@ -248,6 +253,7 @@ public sealed class MainForm : Form
         _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "bowl", HeaderText = "Миска, г", FillWeight = 8 });
         _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "labels", HeaderText = "Метки", FillWeight = 15 });
         _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "schedule", HeaderText = "Расписание", FillWeight = 20 });
+        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "next", HeaderText = "Следующее кормление", FillWeight = 23 });
         _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "state", HeaderText = "Состояние", FillWeight = 16 });
         _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "sensors", HeaderText = "Датчики", FillWeight = 15 });
         _feederGrid.CellDoubleClick += (_, e) =>
@@ -257,7 +263,18 @@ public sealed class MainForm : Form
                 FeedButton_Click(null, EventArgs.Empty);
             }
         };
-        layout.Controls.Add(_feederGrid, 0, 0);
+        var feederContent = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, Size = new Size(1000, 500), Panel1MinSize = 400, Panel2MinSize = 220, SplitterDistance = 650 };
+        feederContent.Panel1.Controls.Add(_feederGrid);
+        var details = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(12) };
+        details.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        details.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _hopperProgress = new ProgressBar { Dock = DockStyle.Fill, Maximum = 100 };
+        _feederDetails = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, Padding = new Padding(0, 12, 0, 0) };
+        details.Controls.Add(_hopperProgress, 0, 0);
+        details.Controls.Add(_feederDetails, 0, 1);
+        feederContent.Panel2.Controls.Add(details);
+        _feederGrid.SelectionChanged += (_, _) => RefreshFeederDetails();
+        layout.Controls.Add(feederContent, 0, 0);
 
         var buttons = new FlowLayoutPanel
         {
@@ -277,6 +294,21 @@ public sealed class MainForm : Form
             buttons.Controls.Add(_feedButton);
             buttons.Controls.Add(_replenishButton);
             buttons.Controls.Add(_labelsButton);
+            buttons.Controls.Add(CreateActionButton("Отменить расписание", (_, _) =>
+            {
+                try
+                {
+                    var feeder = RequireSelectedFeeder();
+                    _system.Schedules.UnassignSchedule(_user, feeder.Id);
+                    _controller.SaveOrShow(this);
+                    RefreshAll();
+                }
+                catch (DomainException ex)
+                {
+                    _controller.SaveOrShow(this);
+                    MessageBox.Show(this, ex.Message, "Расписания", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }));
         }
 
         buttons.Controls.Add(refreshButton);
@@ -364,8 +396,19 @@ public sealed class MainForm : Form
         };
         var exportButton = CreateActionButton("Экспорт CSV...", ExportJournalButton_Click);
         var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
+        _journalFeederFilter = new ComboBox { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
+        _journalActionFilter = new ComboBox { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
+        _journalFeederFilter.Items.Add("Все кормушки");
+        _journalActionFilter.Items.Add("Все действия");
+        _journalFeederFilter.SelectedIndex = 0;
+        _journalActionFilter.SelectedIndex = 0;
+        _journalFeederFilter.SelectedIndexChanged += (_, _) => RefreshJournalGrid();
+        _journalActionFilter.SelectedIndexChanged += (_, _) => RefreshJournalGrid();
         buttons.Controls.Add(exportButton);
         buttons.Controls.Add(refreshButton);
+        buttons.Controls.Add(_journalFeederFilter);
+        buttons.Controls.Add(_journalActionFilter);
+        buttons.Controls.Add(CreateActionButton("Сбросить", (_, _) => { _journalFeederFilter.SelectedIndex = 0; _journalActionFilter.SelectedIndex = 0; }));
         layout.Controls.Add(buttons, 0, 1);
 
         _journalPage.Controls.Add(layout);
@@ -451,16 +494,15 @@ public sealed class MainForm : Form
         };
         _speedCombo.SelectedIndexChanged += SpeedCombo_SelectedIndexChanged;
         speedPanel.Controls.Add(_speedCombo, 1, 0);
-        speedPanel.Controls.Add(
-            new Label
-            {
-                Text = "Меняется только администратором и сохраняется в состоянии.",
-                ForeColor = Color.FromArgb(100, 110, 120),
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft
-            },
-            2,
-            0);
+        var pauseButton = CreateActionButton("Пауза", (_, _) =>
+        {
+            _simulationPaused = !_simulationPaused;
+            _clock.Restart();
+            _system.Journal.Append(_user, null, LogActions.ChangeSpeed, _simulationPaused ? "Симуляция приостановлена." : "Симуляция продолжена.");
+            _controller.SaveOrShow(this);
+            ((Button)speedPanel.GetControlFromPosition(2, 0)!).Text = _simulationPaused ? "Продолжить" : "Пауза";
+        });
+        speedPanel.Controls.Add(pauseButton, 2, 0);
         layout.Controls.Add(speedPanel, 0, 3);
 
         _adminPage.Controls.Add(layout);
@@ -520,6 +562,7 @@ public sealed class MainForm : Form
     {
         var elapsed = _clock.Elapsed;
         _clock.Restart();
+        if (_simulationPaused) return;
         if (elapsed > TimeSpan.FromSeconds(2))
         {
             elapsed = TimeSpan.FromSeconds(2);
@@ -644,6 +687,7 @@ public sealed class MainForm : Form
         {
             UpdateFeederRow(_feederGrid.Rows[index], feeders[index], owners);
         }
+        RefreshFeederDetails();
 
         if (feeders.Count == 0)
         {
@@ -659,6 +703,23 @@ public sealed class MainForm : Form
         {
             SelectFirstRow(_feederGrid);
         }
+    }
+
+    private void RefreshFeederDetails()
+    {
+        if (_feederDetails is null || _hopperProgress is null) return;
+        var id = GetSelectedId(_feederGrid);
+        var feeder = _system.Feeders.GetVisibleFeeders(_user).FirstOrDefault(item => item.Id == id);
+        if (feeder is null)
+        {
+            _hopperProgress.Value = 0;
+            _feederDetails.Text = "Выберите кормушку.";
+            return;
+        }
+        _hopperProgress.Value = feeder.CapacityGrams <= 0 ? 0 : (int)Math.Clamp(feeder.HopperGrams / feeder.CapacityGrams * 100m, 0m, 100m);
+        var next = _system.Schedules.GetNextFeeding(feeder.Id);
+        var cat = feeder.ActiveFeeding is not null ? "ожидает завершения подачи" : feeder.BowlGrams > 0 ? "ест" : "миска пуста";
+        _feederDetails.Text = $"{feeder.Name}\n\nТип: {DisplayNames.FeederTypeName(feeder.Type)}\nКорм в баке: {feeder.HopperGrams:0.##} / {feeder.CapacityGrams:0.##} г\nВ миске: {feeder.BowlGrams:0.##} г\nКот: {cat}\nРасписание: {_system.Schedules.GetAssignedScheduleName(feeder.Id) ?? "нет"}\nСледующее кормление: {(next is null ? "нет" : next.Value.Time.ToString("dd.MM HH:mm"))}\nМетки: {string.Join(", ", feeder.Labels)}";
     }
 
     private void UpdateFeederRow(
@@ -692,16 +753,18 @@ public sealed class MainForm : Form
         row.Cells[4].Value = feeder.BowlGrams.ToString("0.###");
         row.Cells[5].Value = labels;
         row.Cells[6].Value = scheduleName;
-        row.Cells[7].Value = state;
-        row.Cells[8].Value = sensorsText;
+        var next = _system.Schedules.GetNextFeeding(feeder.Id);
+        row.Cells[7].Value = next is null ? "—" : $"{next.Value.Time:dd.MM HH:mm} · день {next.Value.Feeding.Day} · {(feeder.Type == FeederType.Portioner ? $"{next.Value.Feeding.Portions} порц." : $"{next.Value.Feeding.TargetGrams:0.##} г")}";
+        row.Cells[8].Value = state;
+        row.Cells[9].Value = sensorsText;
 
         row.Cells[0].ToolTipText = feeder.Name;
         row.Cells[1].ToolTipText = ownerName;
         row.Cells[2].ToolTipText = DisplayNames.FeederTypeName(feeder.Type);
         row.Cells[5].ToolTipText = labels;
         row.Cells[6].ToolTipText = scheduleName;
-        row.Cells[7].ToolTipText = state;
-        row.Cells[8].ToolTipText = sensorsText;
+        row.Cells[8].ToolTipText = state;
+        row.Cells[9].ToolTipText = sensorsText;
 
         row.DefaultCellStyle.BackColor = feeder.ActiveFeeding is null
             ? Color.White
@@ -750,7 +813,15 @@ public sealed class MainForm : Form
     private void RefreshJournalGrid()
     {
         var selectedId = GetSelectedId(_journalGrid);
-        var entries = _system.Journal.GetVisibleEntries(_user)
+        var firstRow = _journalGrid.FirstDisplayedScrollingRowIndex;
+        var allEntries = _system.Journal.GetVisibleEntries(_user);
+        foreach (var name in allEntries.Select(entry => entry.FeederName).Where(name => !string.IsNullOrEmpty(name)).Distinct())
+            if (!_journalFeederFilter.Items.Contains(name)) _journalFeederFilter.Items.Add(name!);
+        foreach (var action in allEntries.Select(entry => entry.Action).Distinct())
+            if (!_journalActionFilter.Items.Contains(action)) _journalActionFilter.Items.Add(action);
+        var entries = allEntries
+            .Where(entry => _journalFeederFilter.SelectedIndex <= 0 || entry.FeederName == (string)_journalFeederFilter.SelectedItem!)
+            .Where(entry => _journalActionFilter.SelectedIndex <= 0 || entry.Action == (string)_journalActionFilter.SelectedItem!)
             .OrderByDescending(entry => entry.Time)
             .ToList();
 
@@ -772,6 +843,7 @@ public sealed class MainForm : Form
         }
 
         _journalGrid.ResumeLayout();
+        if (firstRow >= 0 && firstRow < _journalGrid.Rows.Count) _journalGrid.FirstDisplayedScrollingRowIndex = firstRow;
 
         if (entries.Count == 0)
         {
@@ -1382,3 +1454,4 @@ public sealed class MainForm : Form
         return result.Length == 0 ? "schedule" : result;
     }
 }
+

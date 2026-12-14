@@ -78,6 +78,7 @@ public sealed class ScheduleEditorForm : Form
             Value = Math.Clamp(cycleDays, 1, 2),
             Margin = new Padding(0, 5, 0, 5)
         };
+        _cycleBox.ValueChanged += (_, _) => UpdateCycleLength();
         layout.Controls.Add(_cycleBox, 1, 1);
 
         var gridLabel = new Label
@@ -202,6 +203,33 @@ public sealed class ScheduleEditorForm : Form
             _feedings.Add(dialog.Result);
             RefreshGrid();
         }
+    }
+
+    private void UpdateCycleLength()
+    {
+        var days = (int)_cycleBox.Value;
+        var incompatible = _feedings.Where(feeding => feeding.Day > days).ToList();
+        if (incompatible.Count == 0)
+        {
+            return;
+        }
+
+        var answer = MessageBox.Show(
+            this,
+            $"В расписании есть {incompatible.Count} кормлений во второй день. " +
+            "Удалить их, чтобы продолжить с циклом в один день?",
+            "Изменение цикла",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning);
+
+        if (answer == DialogResult.Yes)
+        {
+            _feedings.RemoveAll(feeding => feeding.Day > days);
+            RefreshGrid();
+            return;
+        }
+
+        _cycleBox.Value = 2;
     }
 
     private void EditEntry()
@@ -361,7 +389,7 @@ public sealed class FeedingEntryForm : Form
         {
             Minimum = 1,
             Maximum = cycleDays,
-            Value = existing?.Day ?? 1,
+            Value = Math.Clamp(existing?.Day ?? 1, 1, cycleDays),
             Width = 90
         };
         layout.Controls.Add(_dayBox, 1, 0);
@@ -381,7 +409,7 @@ public sealed class FeedingEntryForm : Form
         _portionsBox = new NumericUpDown
         {
             Minimum = 1,
-            Maximum = 10_000,
+            Maximum = Math.Max(10_000, existing?.Portions ?? 1),
             Value = existing?.Portions ?? 1,
             Width = 110
         };
@@ -390,9 +418,9 @@ public sealed class FeedingEntryForm : Form
         AddRowLabel(layout, 3, "Масса для шнека, г:");
         _targetBox = new NumericUpDown
         {
-            Minimum = 0.1m,
-            Maximum = 100_000m,
-            DecimalPlaces = 2,
+            Minimum = Math.Min(0.1m, existing?.TargetGrams ?? 0.1m),
+            Maximum = Math.Max(100_000m, existing?.TargetGrams ?? 20m),
+            DecimalPlaces = 28,
             Increment = 5m,
             Value = existing?.TargetGrams ?? 20m,
             Width = 130,

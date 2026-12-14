@@ -172,6 +172,24 @@ public sealed class ScheduleService
         return _state.Assignments.FirstOrDefault(assignment => assignment.FeederId == feederId);
     }
 
+    public void UnassignSchedule(User actor, Guid feederId)
+    {
+        var feeder = _state.Feeders.FirstOrDefault(item => item.Id == feederId);
+        if (actor.Role != UserRole.Owner || feeder is null || feeder.OwnerId != actor.Id)
+        {
+            Deny(actor, LogActions.ScheduleAssigned, "Отказ: изменить назначение может только владелец кормушки.");
+        }
+
+        var assignment = GetAssignment(feederId);
+        if (assignment is null)
+        {
+            Deny(actor, feeder, LogActions.ScheduleAssigned, "Отказ: расписание не назначено.");
+        }
+
+        _state.Assignments.Remove(assignment);
+        _journal.Append(actor, feeder, LogActions.ScheduleAssigned, "Назначение расписания отменено.");
+    }
+
     public string? GetAssignedScheduleName(Guid feederId)
     {
         var assignment = GetAssignment(feederId);
@@ -181,6 +199,18 @@ public sealed class ScheduleService
         }
 
         return _state.Schedules.FirstOrDefault(schedule => schedule.Id == assignment.ScheduleId)?.Name;
+    }
+
+    public (DateTime Time, ScheduledFeeding Feeding)? GetNextFeeding(Guid feederId)
+    {
+        var assignment = GetAssignment(feederId);
+        var schedule = assignment is null ? null : _state.Schedules.FirstOrDefault(item => item.Id == assignment.ScheduleId);
+        if (assignment is null || schedule is null) return null;
+        var now = _state.SimulationTime;
+        return GetDueOccurrences(assignment, schedule, now, now.AddDays(schedule.CycleDays + 1))
+            .OrderBy(item => item.Occurrence)
+            .Select(item => ((DateTime Time, ScheduledFeeding Feeding)?)(item.Occurrence, item.Feeding))
+            .FirstOrDefault();
     }
 
     public int GetAssignedFeederCount(Guid scheduleId)

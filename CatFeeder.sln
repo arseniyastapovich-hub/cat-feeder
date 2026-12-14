@@ -5,6 +5,12 @@ VisualStudioVersion = 17.0.31903.59
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CatFeeder.WinForms", "CatFeeder.WinForms\CatFeeder.WinForms.csproj", "{0BA4473E-0D72-4EB4-9225-4182A7DC3135}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CatFeeder.Core", "CatFeeder.Core\CatFeeder.Core.csproj", "{F3114828-6AA2-4A89-8C5C-1193806DA8B3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CatFeeder.Storage", "CatFeeder.Storage\CatFeeder.Storage.csproj", "{9958A82D-8066-4290-9984-647459A5CDA3}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CatFeeder.Tests", "CatFeeder.Tests\CatFeeder.Tests.csproj", "{AD1DA94C-B116-455F-B99C-6D4F9F8D33B8}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -18,5 +24,17 @@ Global
 		{0BA4473E-0D72-4EB4-9225-4182A7DC3135}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0BA4473E-0D72-4EB4-9225-4182A7DC3135}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0BA4473E-0D72-4EB4-9225-4182A7DC3135}.Release|Any CPU.Build.0 = Release|Any CPU
+		{F3114828-6AA2-4A89-8C5C-1193806DA8B3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{F3114828-6AA2-4A89-8C5C-1193806DA8B3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{F3114828-6AA2-4A89-8C5C-1193806DA8B3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{F3114828-6AA2-4A89-8C5C-1193806DA8B3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9958A82D-8066-4290-9984-647459A5CDA3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9958A82D-8066-4290-9984-647459A5CDA3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9958A82D-8066-4290-9984-647459A5CDA3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9958A82D-8066-4290-9984-647459A5CDA3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AD1DA94C-B116-455F-B99C-6D4F9F8D33B8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AD1DA94C-B116-455F-B99C-6D4F9F8D33B8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AD1DA94C-B116-455F-B99C-6D4F9F8D33B8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AD1DA94C-B116-455F-B99C-6D4F9F8D33B8}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
