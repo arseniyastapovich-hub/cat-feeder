@@ -21,4 +21,5 @@ public static class LogActions
     public const string ExportJournal = "Экспорт журнала";
     public const string AccessDenied = "Доступ";
     public const string System = "Система";
+    public const string SaveState = "Сохранение состояния";
 }

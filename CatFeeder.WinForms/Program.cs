@@ -4,10 +4,19 @@ namespace CatFeeder.WinForms;
 
 internal static class Program
 {
+    public static bool IsDemoSession { get; private set; }
+
     [STAThread]
-    private static void Main()
+    private static void Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        if (args.Contains("--demo", StringComparer.OrdinalIgnoreCase))
+        {
+            IsDemoSession = true;
+            // Отдельное состояние не затрагивает основной профиль.
+            Environment.SetEnvironmentVariable("CATFEEDER_STATE_PATH",
+                Path.Combine(Path.GetTempPath(), "LapkaDemo", Guid.NewGuid().ToString("N"), "state.json"));
+        }
 
         AppController controller;
         try

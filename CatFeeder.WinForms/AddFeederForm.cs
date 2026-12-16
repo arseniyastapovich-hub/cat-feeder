@@ -2,7 +2,7 @@ using CatFeeder.Core.Models;
 
 namespace CatFeeder.WinForms;
 
-public sealed class AddFeederForm : Form
+public sealed class AddFeederForm : ScalableForm
 {
     private readonly ComboBox _ownerBox;
     private readonly TextBox _nameBox;
@@ -186,6 +186,7 @@ public sealed class AddFeederForm : Form
         Controls.Add(layout);
         AcceptButton = okButton;
         CancelButton = cancelButton;
+        DialogTheme.Apply(this);
         UpdateMechanismFields();
     }
 

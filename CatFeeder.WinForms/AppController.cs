@@ -1,5 +1,6 @@
 using CatFeeder.Core.Abstractions;
 using CatFeeder.Core.Demo;
+using CatFeeder.Core.Models;
 using CatFeeder.Core.Services;
 using CatFeeder.Storage;
 
@@ -33,6 +34,7 @@ public sealed class AppController
         if (File.Exists(statePath))
         {
             var state = stateStorage.Load(statePath);
+            state.ToastPreferences ??= new();
             system = new CatFeederSystem(state, scheduleStore);
         }
         else
@@ -72,6 +74,10 @@ public sealed class AppController
             return;
         }
 
+        if (!_saveErrorAlreadyShown)
+            System.Journal.Append((owner as MainForm)?.CurrentUser, null, LogActions.SaveState,
+                error ?? "Не удалось сохранить состояние.", operationSucceeded: false);
+
         _saveErrorAlreadyShown = true;
         MessageBox.Show(
             owner,
@@ -90,5 +96,22 @@ public sealed class AppController
         }
 
         return Path.Combine(AppContext.BaseDirectory, "data", "state.json");
+    }
+
+    public static void OpenDemoWindow(IWin32Window owner)
+    {
+        try
+        {
+            var start = new global::System.Diagnostics.ProcessStartInfo(Application.ExecutablePath, "--demo")
+            {
+                UseShellExecute = false
+            };
+            using var process = global::System.Diagnostics.Process.Start(start);
+        }
+        catch (Exception ex) when (ex is global::System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            MessageBox.Show(owner, "Не удалось открыть деморежим. " + ex.Message,
+                "Деморежим", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 }

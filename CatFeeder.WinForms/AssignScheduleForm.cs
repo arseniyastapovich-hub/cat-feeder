@@ -2,14 +2,15 @@ using CatFeeder.Core.Models;
 
 namespace CatFeeder.WinForms;
 
-public sealed class AssignScheduleForm : Form
+public sealed class AssignScheduleForm : ScalableForm
 {
     private readonly CheckedListBox _checkedList;
 
     public AssignScheduleForm(
         string scheduleName,
         IReadOnlyList<Feeder> feeders,
-        IReadOnlyCollection<Guid> preselectedFeederIds)
+        IReadOnlyCollection<Guid> preselectedFeederIds,
+        IReadOnlyDictionary<Guid, string?> currentSchedules)
     {
         Text = "Назначение расписания";
         StartPosition = FormStartPosition.CenterParent;
@@ -29,7 +30,7 @@ public sealed class AssignScheduleForm : Form
             RowCount = 4
         };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));
 
@@ -44,7 +45,7 @@ public sealed class AssignScheduleForm : Form
 
         var hint = new Label
         {
-            Text = "Отметьте свои кормушки. Прежнее назначение будет заменено.",
+            Text = "Снимите отметку для отмены. Отметка заменит другое расписание.",
             ForeColor = Color.FromArgb(100, 110, 120),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft
@@ -55,11 +56,13 @@ public sealed class AssignScheduleForm : Form
         {
             Dock = DockStyle.Fill,
             CheckOnClick = true,
+            HorizontalScrollbar = true,
             IntegralHeight = false
         };
         foreach (var feeder in feeders)
         {
-            var item = new FeederListItem(feeder);
+            currentSchedules.TryGetValue(feeder.Id, out var current);
+            var item = new FeederListItem(feeder, current);
             var isChecked = preselectedFeederIds.Contains(feeder.Id);
             _checkedList.Items.Add(item, isChecked);
         }
@@ -75,24 +78,13 @@ public sealed class AssignScheduleForm : Form
         };
         var okButton = new Button
         {
-            Text = "Назначить",
+            Text = "Сохранить",
             Width = 120,
             Height = 32,
             Enabled = feeders.Count > 0
         };
         okButton.Click += (_, _) =>
         {
-            if (_checkedList.CheckedItems.Count == 0)
-            {
-                MessageBox.Show(
-                    this,
-                    "Отметьте хотя бы одну кормушку.",
-                    "Назначение",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                return;
-            }
-
             DialogResult = DialogResult.OK;
             Close();
         };
@@ -110,6 +102,7 @@ public sealed class AssignScheduleForm : Form
         Controls.Add(layout);
         AcceptButton = okButton;
         CancelButton = cancelButton;
+        DialogTheme.Apply(this);
     }
 
     public IReadOnlyList<Guid> SelectedFeederIds => _checkedList.CheckedItems
@@ -119,9 +112,12 @@ public sealed class AssignScheduleForm : Form
 
     private sealed class FeederListItem
     {
-        public FeederListItem(Feeder feeder)
+        private readonly string? _current;
+
+        public FeederListItem(Feeder feeder, string? current)
         {
             Feeder = feeder;
+            _current = current;
         }
 
         public Feeder Feeder { get; }
@@ -131,7 +127,7 @@ public sealed class AssignScheduleForm : Form
             var labels = Feeder.Labels.Count == 0
                 ? "без меток"
                 : string.Join(", ", Feeder.Labels);
-            return $"{Feeder.Name} — {DisplayNames.FeederTypeName(Feeder.Type)} ({labels})";
+            return $"{Feeder.Name} — {DisplayNames.FeederTypeName(Feeder.Type)} ({labels}) — расписание: {_current ?? "нет"}";
         }
     }
 }

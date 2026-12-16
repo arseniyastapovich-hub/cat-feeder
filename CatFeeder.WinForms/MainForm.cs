@@ -1,10 +1,13 @@
 using System.Diagnostics;
 using CatFeeder.Core.Models;
 using CatFeeder.Core.Services;
+using CatFeeder.WinForms.Analytics;
+using CatFeeder.WinForms.Notifications;
+using CatFeeder.WinForms.Views;
 
 namespace CatFeeder.WinForms;
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : ScalableForm
 {
     private readonly AppController _controller;
     private readonly CatFeederSystem _system;
@@ -14,7 +17,23 @@ public sealed class MainForm : Form
     private readonly System.Windows.Forms.Timer _autoSaveTimer;
     private readonly Stopwatch _clock = new();
 
-    private Label _userValueLabel = null!;
+    private OverviewView _overview = null!;
+    private AnalyticsView _analytics = null!;
+    private FeederWorkspace? _feederWorkspace;
+    private FeederMonitor? _feederMonitor;
+    private ScheduleWorkspace _scheduleWorkspace = null!;
+    private HistoryWorkspace _historyWorkspace = null!;
+    private AdminWorkspace? _adminWorkspace;
+    private SimulationWorkspace? _simulationWorkspace;
+    private Guid? _selectedFeederId, _selectedScheduleId;
+    private WorkspaceSidebar _sidebar = null!;
+    private OwnerNavigation? _ownerNavigation;
+    private OwnerOverviewView? _ownerOverview;
+    private Label _pageTitle = null!;
+    private Button _noticeButton = null!;
+    private TabPage _overviewPage = null!, _analyticsPage = null!, _settingsPage = null!, _simulationPage = null!;
+    private readonly Dictionary<string, TabPage> _pages = new();
+    private HashSet<string> _noticeKeys = new();
     private Label _timeValueLabel = null!;
     private Label _speedValueLabel = null!;
     private ToolStripStatusLabel _usersStatus = null!;
@@ -27,26 +46,7 @@ public sealed class MainForm : Form
     private TabPage _journalPage = null!;
     private TabPage? _adminPage;
 
-    private BufferedDataGridView _feederGrid = null!;
-    private BufferedDataGridView _scheduleGrid = null!;
-    private BufferedDataGridView _journalGrid = null!;
-    private ProgressBar _hopperProgress = null!;
-    private Label _feederDetails = null!;
-    private ComboBox _journalFeederFilter = null!;
-    private ComboBox _journalActionFilter = null!;
-    private BufferedDataGridView? _usersGrid;
-
-    private Button _feedButton = null!;
-    private Button _replenishButton = null!;
-    private Button _labelsButton = null!;
-    private Button _newScheduleButton = null!;
-    private Button _editScheduleButton = null!;
-    private Button _assignScheduleButton = null!;
-
-    private ComboBox? _speedCombo;
-    private bool _loadingSpeed;
     private bool _logoutRequested;
-    private bool _simulationPaused;
     private int _tickCounter;
 
     public MainForm(AppController controller, User user)
@@ -56,13 +56,14 @@ public sealed class MainForm : Form
         _user = user;
         _isAdmin = user.Role == UserRole.Administrator;
 
-        Text = "Кормушка для кота";
+        InterfaceSettings.Current = InterfaceSettings.For(_system.State, user.Id);
+        InterfaceSettings.InitializeNotificationHistory(NotificationCenter.GetNotifications(_system, user));
+        Text = "Лапка — кормушка для кота";
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(1200, 760);
-        MinimumSize = new Size(980, 620);
+        MinimumSize = new Size(760, 480);
         Font = new Font("Segoe UI", 9F);
-        BackColor = Color.FromArgb(248, 249, 251);
-        AutoScaleMode = AutoScaleMode.Font;
+        BackColor = LapkaTheme.Background;
 
         _simulationTimer = new System.Windows.Forms.Timer { Interval = 100 };
         _simulationTimer.Tick += SimulationTimer_Tick;
@@ -80,478 +81,344 @@ public sealed class MainForm : Form
     }
 
     public bool LogoutRequested => _logoutRequested;
+    internal User CurrentUser => _user;
+    internal bool LayoutReady { get; private set; }
 
     private void BuildUi()
     {
-        var root = new TableLayoutPanel
+        var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1,
+            Margin = new Padding(0), Padding = new Padding(0), BackColor = LapkaTheme.Background };
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 224));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _tabs = new WorkspacePages { Dock = DockStyle.Fill, Margin = new Padding(0) };
+        TabPage AddPage(string name)
         {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 3,
-            Padding = new Padding(0),
-            Margin = new Padding(0)
-        };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 78F));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 26F));
-
-        var header = BuildHeader();
-        header.Dock = DockStyle.Fill;
-        root.Controls.Add(header, 0, 0);
-
-        _tabs = new TabControl
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Point(14, 6)
-        };
-        _feedersPage = new TabPage("Кормушки") { BackColor = Color.White };
-        _schedulesPage = new TabPage("Расписания") { BackColor = Color.White };
-        _journalPage = new TabPage("Журнал") { BackColor = Color.White };
-        _tabs.TabPages.Add(_feedersPage);
-        _tabs.TabPages.Add(_schedulesPage);
-        _tabs.TabPages.Add(_journalPage);
-
-        BuildFeederPage();
-        BuildSchedulePage();
-        BuildJournalPage();
+            var page = new TabPage(name) { BackColor = LapkaTheme.Background, Padding = new Padding(0), Margin = new Padding(0) };
+            _pages.Add(name, page);
+            _tabs.TabPages.Add(page);
+            return page;
+        }
+        string overviewName = _isAdmin ? "Обзор системы" : "Обзор";
+        _overviewPage = AddPage(overviewName);
+        if (_isAdmin) _adminPage = AddPage("Пользователи");
+        _feedersPage = AddPage("Кормушки");
+        _schedulesPage = AddPage("Расписания");
+        _analyticsPage = AddPage("Статистика");
+        _journalPage = AddPage("Журнал");
+        if (_isAdmin) _simulationPage = AddPage("Управление симуляцией");
+        _settingsPage = AddPage("Настройки");
 
         if (_isAdmin)
         {
-            _adminPage = new TabPage("Администрирование") { BackColor = Color.White };
-            _tabs.TabPages.Add(_adminPage);
-            BuildAdminPage();
+            _feederMonitor = new FeederMonitor(_system, _user);
+            _feederMonitor.ActionRequested += WorkspaceAction;
+            _feedersPage.Controls.Add(_feederMonitor);
+            _adminWorkspace = new AdminWorkspace(_system, _user);
+            _adminWorkspace.ActionRequested += WorkspaceAction;
+            _adminPage!.Controls.Add(_adminWorkspace);
+            _simulationWorkspace = new SimulationWorkspace(_system, _user);
+            _simulationWorkspace.ActionRequested += WorkspaceAction;
+            _simulationWorkspace.SpeedRequested += SetSimulationSpeed;
+            _simulationPage.Controls.Add(_simulationWorkspace);
         }
-
-        _tabs.SelectedIndexChanged += (_, _) => RefreshCurrentTab();
-        root.Controls.Add(_tabs, 0, 1);
-
-        var statusStrip = new StatusStrip
+        else
         {
-            Dock = DockStyle.Fill,
-            SizingGrip = false,
-            AutoSize = false,
-            Height = 26,
-            BackColor = Color.FromArgb(238, 241, 245)
-        };
+            _feederWorkspace = new FeederWorkspace(_system, _user);
+            _feederWorkspace.ActionRequested += WorkspaceAction;
+            _feedersPage.Controls.Add(_feederWorkspace);
+        }
+        _scheduleWorkspace = new ScheduleWorkspace(_system, _user);
+        _scheduleWorkspace.ActionRequested += WorkspaceAction;
+        _schedulesPage.Controls.Add(_scheduleWorkspace);
+        _historyWorkspace = new HistoryWorkspace(_system, _user);
+        _historyWorkspace.ActionRequested += WorkspaceAction;
+        _journalPage.Controls.Add(_historyWorkspace);
+        if (_isAdmin)
+        {
+            _overview = new OverviewView(_system, _user, FeederAction, Navigate) { Dock = DockStyle.Fill };
+            _overviewPage.Controls.Add(_overview);
+        }
+        else
+        {
+            _ownerOverview = new OwnerOverviewView(_system, _user, FeederAction, Navigate) { Dock = DockStyle.Fill };
+            _overviewPage.Controls.Add(_ownerOverview);
+        }
+        _analytics = new AnalyticsView(_system, _user) { Dock = DockStyle.Fill };
+        _analyticsPage.Controls.Add(_analytics);
+        _settingsPage.Controls.Add(new SettingsView(_controller, _user, ShowNotifications) { Dock = DockStyle.Fill });
+
+        if (_isAdmin)
+        {
+            _sidebar = new WorkspaceSidebar(_pages.Keys, _user.DisplayName, DisplayNames.Role(_user.Role), Navigate,
+                () => LogoutButton_Click(this, EventArgs.Empty)) { Dock = DockStyle.Fill };
+            shell.Controls.Add(_sidebar, 0, 0);
+        }
+        else
+        {
+            shell.ColumnStyles.Clear();
+            shell.ColumnCount = 1;
+            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            shell.RowCount = 2;
+            shell.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+            shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            _ownerNavigation = new OwnerNavigation(_pages.Keys, _user.DisplayName, Navigate, ShowNotifications,
+                () => Navigate("Настройки"), () => LogoutButton_Click(this, EventArgs.Empty)) { Dock = DockStyle.Fill };
+            shell.Controls.Add(_ownerNavigation, 0, 0);
+        }
+        var work = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3,
+            Margin = new Padding(0), Padding = new Padding(0) };
+        work.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        work.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        work.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        work.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        work.Controls.Add(BuildWorkspaceHeader(), 0, 0);
+        work.Controls.Add(_tabs, 0, 1);
+        var footer = new StatusStrip { Dock = DockStyle.Fill, SizingGrip = false, AutoSize = true,
+            BackColor = LapkaTheme.Surface, ForeColor = LapkaTheme.Muted };
         _usersStatus = new ToolStripStatusLabel();
         _feedersStatus = new ToolStripStatusLabel();
         _massStatus = new ToolStripStatusLabel();
-        statusStrip.Items.Add(_usersStatus);
-        statusStrip.Items.Add(new ToolStripSeparator());
-        statusStrip.Items.Add(_feedersStatus);
-        statusStrip.Items.Add(new ToolStripSeparator());
-        statusStrip.Items.Add(_massStatus);
-        root.Controls.Add(statusStrip, 0, 2);
-
-        Controls.Add(root);
+        footer.Items.Add(_usersStatus); footer.Items.Add(new ToolStripSeparator());
+        footer.Items.Add(_feedersStatus); footer.Items.Add(new ToolStripSeparator()); footer.Items.Add(_massStatus);
+        if (!_isAdmin)
+        {
+            footer.BackColor = Color.FromArgb(252, 249, 243);
+            footer.ForeColor = Color.FromArgb(50, 21, 37);
+            footer.Font = LapkaTheme.Font(11);
+            footer.Items.Add(new ToolStripStatusLabel { Spring = true });
+            var history = new ToolStripStatusLabel("Все события ↗") { IsLink = true, LinkColor = Color.FromArgb(169, 54, 15) };
+            history.Click += (_, _) => Navigate("Журнал");
+            footer.Items.Add(history);
+        }
+        work.Controls.Add(footer, 0, 2);
+        shell.Controls.Add(work, _isAdmin ? 1 : 0, _isAdmin ? 0 : 1);
+        Controls.Add(shell);
+        bool? compactNavigation = null, compactHeader = null;
+        void AdaptWorkspace()
+        {
+            if (!LayoutReady || !IsHandleCreated || !Visible) return;
+            float scale = DeviceDpi / 96f;
+            bool narrow = InterfaceSettings.Current.Compact || ClientSize.Width / scale < 1050;
+            if (_isAdmin && compactNavigation != narrow)
+            {
+                compactNavigation = narrow;
+                shell.ColumnStyles[0].Width = LogicalToDeviceUnits(narrow ? 68 : 224);
+                _sidebar.SetCompact(narrow);
+            }
+            var header = (TableLayoutPanel)work.GetControlFromPosition(0, 0)!;
+            bool stacked = _isAdmin && ClientSize.Width / scale - (narrow ? 68 : 224) < 800;
+            if (!_isAdmin) SetPageTitle(_tabs.SelectedTab?.Text ?? "Обзор");
+            if (compactHeader != stacked)
+            {
+                compactHeader = stacked;
+                var info = header.GetControlFromPosition(1, 0) ?? header.GetControlFromPosition(0, 1)!;
+                header.SuspendLayout();
+                header.ColumnStyles.Clear(); header.RowStyles.Clear();
+                header.ColumnCount = stacked ? 1 : 2; header.RowCount = stacked ? 2 : 1;
+                header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+                if (!stacked) header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+                if (stacked) { header.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(30))); header.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); }
+                header.SetCellPosition(info, new TableLayoutPanelCellPosition(stacked ? 0 : 1, stacked ? 1 : 0));
+                work.RowStyles[0].Height = LogicalToDeviceUnits(stacked ? 96 : 64);
+                header.ResumeLayout(true);
+            }
+        }
+        ClientSizeChanged += (_, _) => AdaptWorkspace();
+        Shown += (_, _) => AdaptWorkspace();
+        EventHandler settingsChanged = (_, _) => { AdaptWorkspace(); _overview?.RefreshLayout(); _ownerOverview?.PerformLayout(); };
+        InterfaceSettings.Changed += settingsChanged;
+        FormClosed += (_, _) => InterfaceSettings.Changed -= settingsChanged;
+        _tabs.SelectedIndexChanged += (_, _) =>
+        {
+            var name = _tabs.SelectedTab?.Text ?? overviewName;
+            SetPageTitle(name);
+            _sidebar?.SelectPage(name);
+            _ownerNavigation?.SelectPage(name);
+            RefreshCurrentTab();
+        };
+        Navigate(overviewName);
+        _noticeKeys = NotificationCenter.GetNotifications(_system, _user).Select(n => n.Key).ToHashSet();
     }
 
-    private Control BuildHeader()
+    private Control BuildWorkspaceHeader()
     {
-        var header = new TableLayoutPanel
-        {
-            ColumnCount = 4,
-            RowCount = 1,
-            BackColor = Color.FromArgb(245, 247, 250),
-            Padding = new Padding(16, 8, 16, 8),
-            Margin = new Padding(0)
-        };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 31F));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 23F));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26F));
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20F));
-
-        _userValueLabel = CreateHeaderValue("Пользователь");
-        header.Controls.Add(CreateHeaderBlock("Пользователь", string.Empty, _userValueLabel), 0, 0);
-        _timeValueLabel = CreateHeaderValue("Время симуляции");
-        header.Controls.Add(CreateHeaderBlock("Время симуляции", string.Empty, _timeValueLabel), 1, 0);
-        _speedValueLabel = CreateHeaderValue("Скорость симуляции");
-        header.Controls.Add(CreateHeaderBlock("Скорость симуляции", string.Empty, _speedValueLabel), 2, 0);
-
-        var logout = new Button
-        {
-            Text = "Выйти",
-            Width = 100,
-            Height = 32,
-            Anchor = AnchorStyles.Right,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.White
-        };
-        logout.Click += LogoutButton_Click;
-        header.Controls.Add(logout, 3, 0);
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1,
+            BackColor = _isAdmin ? LapkaTheme.Surface : Color.FromArgb(252, 249, 243), Padding = new Padding(20, 8, 12, 8), Margin = new Padding(0) };
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _pageTitle = new Label { Font = LapkaTheme.Font(17, true), ForeColor = LapkaTheme.Text,
+            Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true };
+        header.Controls.Add(_pageTitle, 0, 0);
+        var info = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false, Padding = new Padding(0) };
+        _timeValueLabel = new Label { Font = LapkaTheme.Font(10, true), ForeColor = LapkaTheme.Text,
+            AutoSize = true, Margin = new Padding(8, 12, 8, 0) };
+        _speedValueLabel = new Label { Font = LapkaTheme.Font(9), ForeColor = LapkaTheme.AccentDark,
+            AutoSize = true, Margin = new Padding(4, 13, 8, 0) };
+        _noticeButton = new Button { Text = "Уведомления", AutoSize = true, Height = 36, Margin = new Padding(4, 2, 0, 0) };
+        LapkaTheme.StyleButton(_noticeButton);
+        _noticeButton.Click += (_, _) => ShowNotifications();
+        if (!_isAdmin) { _noticeButton.Visible = false; _timeValueLabel.Font = LapkaTheme.Font(15, true);
+            _pageTitle.Font = LapkaTheme.Font(30, true); _pageTitle.ForeColor = Color.FromArgb(50, 21, 37); }
+        info.Controls.Add(_timeValueLabel); info.Controls.Add(_speedValueLabel); info.Controls.Add(_noticeButton);
+        header.Controls.Add(info, 1, 0);
         return header;
     }
 
-    private static Label CreateHeaderValue(string _)
+    private void Navigate(string page)
     {
-        return new Label
+        if (_pages.TryGetValue(page, out var target))
         {
-            AutoSize = false,
-            Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI Semibold", 12F),
-            ForeColor = Color.FromArgb(33, 47, 61),
-            TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true,
-            UseCompatibleTextRendering = false
-        };
+            _tabs.SelectedTab = target;
+            SetPageTitle(page);
+            _sidebar?.SelectPage(page);
+            _ownerNavigation?.SelectPage(page);
+        }
     }
 
-    private static Control CreateHeaderBlock(string caption, string? value, Label? valueLabel = null)
+    private void SetPageTitle(string page)
     {
-        var layout = new TableLayoutPanel
+        bool overview = page is "Обзор" or "Обзор системы";
+        int hour = _system.State.SimulationTime.Hour;
+        string greeting = hour < 6 ? "Доброй ночи" : hour < 12 ? "Доброе утро" : hour < 18 ? "Добрый день" : "Добрый вечер";
+        string title = overview ? $"{greeting}, {_user.DisplayName}!" : page switch
         {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            Margin = new Padding(0, 0, 18, 0)
+            "Статистика" => "Аналитика", "Журнал" => "История", "Управление симуляцией" => "Симуляция", _ => page
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 18F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.Controls.Add(
-            new Label
-            {
-                Text = caption,
-                Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 8.5F),
-                ForeColor = Color.FromArgb(110, 118, 126),
-                TextAlign = ContentAlignment.MiddleLeft
-            },
-            0,
-            0);
-
-        var valueControl = valueLabel ?? new Label
-        {
-            Text = value,
-            Dock = DockStyle.Fill,
-            Font = new Font("Segoe UI Semibold", 12F),
-            ForeColor = Color.FromArgb(33, 47, 61),
-            TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true
-        };
-        valueControl.Dock = DockStyle.Fill;
-        layout.Controls.Add(valueControl, 0, 1);
-        return layout;
+        if (_pageTitle.Text != title) _pageTitle.Text = title;
+        float size = overview && !_isAdmin ? (ClientSize.Width < LogicalToDeviceUnits(910) ? 18 : 26) : overview ? 21 : 17;
+        if (_pageTitle.Font.Size != size) _pageTitle.Font = LapkaTheme.Font(size, true);
     }
 
-    private void BuildFeederPage()
+    private void FeederAction(Feeder feeder, string action)
     {
-        var layout = new TableLayoutPanel
+        _selectedFeederId = feeder.Id;
+        if (action == "Назначить") { AssignFromFeeder(); return; }
+        if (action == "Расписание")
         {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            Padding = new Padding(12)
-        };
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-
-        _feederGrid = CreateGrid();
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "name", HeaderText = "Название", FillWeight = 18 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "owner", HeaderText = "Владелец", FillWeight = 11 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "type", HeaderText = "Тип", FillWeight = 11 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "hopper", HeaderText = "Бак, г", FillWeight = 11 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "bowl", HeaderText = "Миска, г", FillWeight = 8 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "labels", HeaderText = "Метки", FillWeight = 15 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "schedule", HeaderText = "Расписание", FillWeight = 20 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "next", HeaderText = "Следующее кормление", FillWeight = 23 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "state", HeaderText = "Состояние", FillWeight = 16 });
-        _feederGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "sensors", HeaderText = "Датчики", FillWeight = 15 });
-        _feederGrid.CellDoubleClick += (_, e) =>
+            Navigate("Расписания");
+            var scheduleId = _system.Schedules.GetAssignment(feeder.Id)?.ScheduleId;
+            if (scheduleId.HasValue) _scheduleWorkspace.SelectItem(scheduleId.Value);
+        }
+        else
         {
-            if (e.RowIndex >= 0 && !_isAdmin)
+            if (action is "Покормить" or "Пополнить")
             {
-                FeedButton_Click(null, EventArgs.Empty);
+                if (action == "Покормить") FeedButton_Click(this, EventArgs.Empty);
+                if (action == "Пополнить") ReplenishButton_Click(this, EventArgs.Empty);
             }
-        };
-        var feederContent = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Vertical, Size = new Size(1000, 500), Panel1MinSize = 400, Panel2MinSize = 220, SplitterDistance = 650 };
-        feederContent.Panel1.Controls.Add(_feederGrid);
-        var details = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Padding = new Padding(12) };
-        details.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
-        details.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _hopperProgress = new ProgressBar { Dock = DockStyle.Fill, Maximum = 100 };
-        _feederDetails = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, Padding = new Padding(0, 12, 0, 0) };
-        details.Controls.Add(_hopperProgress, 0, 0);
-        details.Controls.Add(_feederDetails, 0, 1);
-        feederContent.Panel2.Controls.Add(details);
-        _feederGrid.SelectionChanged += (_, _) => RefreshFeederDetails();
-        layout.Controls.Add(feederContent, 0, 0);
+        }
+    }
 
-        var buttons = new FlowLayoutPanel
+    private void WorkspaceAction(string action, Guid? id)
+    {
+        if (id.HasValue)
         {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(0, 8, 0, 0)
-        };
-
-        _feedButton = CreateActionButton("Ручная выдача...", FeedButton_Click);
-        _replenishButton = CreateActionButton("Пополнить бак...", ReplenishButton_Click);
-        _labelsButton = CreateActionButton("Метки...", LabelsButton_Click);
-        var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
-
-        if (!_isAdmin)
+            if (action is "feed" or "replenish" or "labels" or "assign") _selectedFeederId = id;
+            else _selectedScheduleId = id;
+        }
+        switch (action)
         {
-            buttons.Controls.Add(_feedButton);
-            buttons.Controls.Add(_replenishButton);
-            buttons.Controls.Add(_labelsButton);
-            buttons.Controls.Add(CreateActionButton("Отменить расписание", (_, _) =>
+            case "feed": FeedButton_Click(this, EventArgs.Empty); break;
+            case "replenish": ReplenishButton_Click(this, EventArgs.Empty); break;
+            case "labels": LabelsButton_Click(this, EventArgs.Empty); break;
+            case "assign": AssignFromFeeder(); break;
+            case "new-schedule": NewScheduleButton_Click(this, EventArgs.Empty); break;
+            case "edit-schedule": EditScheduleButton_Click(this, EventArgs.Empty); break;
+            case "assign-schedule": AssignScheduleButton_Click(this, EventArgs.Empty); break;
+            case "import-schedule": ImportScheduleButton_Click(this, EventArgs.Empty); break;
+            case "export-schedule": ExportScheduleButton_Click(this, EventArgs.Empty); break;
+            case "export-journal": ExportJournalButton_Click(this, EventArgs.Empty); break;
+            case "register-owner": RegisterOwnerButton_Click(this, EventArgs.Empty); break;
+            case "add-feeder": AddFeederButton_Click(this, EventArgs.Empty); break;
+            case "pause":
+                _system.Simulation.SetPaused(_user, !_system.State.SimulationPaused);
+                _clock.Restart(); _controller.SaveOrShow(this); RefreshAll(); break;
+        }
+    }
+
+    private void AssignFromFeeder()
+    {
+        var feeder = RequireSelectedFeeder();
+        var schedules = _system.Schedules.GetSchedules(_user);
+        var menu = new ContextMenuStrip();
+        foreach (var schedule in schedules)
+        {
+            var item = menu.Items.Add(schedule.Name);
+            item.Click += (_, _) =>
             {
                 try
                 {
-                    var feeder = RequireSelectedFeeder();
-                    _system.Schedules.UnassignSchedule(_user, feeder.Id);
-                    _controller.SaveOrShow(this);
-                    RefreshAll();
+                    _system.Schedules.AssignSchedule(_user, schedule.Id, new[] { feeder.Id });
+                    _controller.SaveOrShow(this); RefreshAll();
                 }
-                catch (DomainException ex)
-                {
-                    _controller.SaveOrShow(this);
-                    MessageBox.Show(this, ex.Message, "Расписания", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
-            }));
+                catch (DomainException ex) { MessageBox.Show(this, ex.Message, "Расписание", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            };
         }
-
-        buttons.Controls.Add(refreshButton);
-        layout.Controls.Add(buttons, 0, 1);
-
-        _feedersPage.Controls.Add(layout);
-    }
-
-    private void BuildSchedulePage()
-    {
-        var layout = new TableLayoutPanel
+        if (menu.Items.Count == 0) menu.Items.Add("Нет расписаний").Enabled = false;
+        if (_system.Schedules.GetAssignment(feeder.Id) is not null)
         {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            Padding = new Padding(12)
-        };
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-
-        _scheduleGrid = CreateGrid();
-        _scheduleGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "name", HeaderText = "Название", FillWeight = 30 });
-        _scheduleGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "cycle", HeaderText = "Цикл", FillWeight = 10 });
-        _scheduleGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "feedings", HeaderText = "Кормления", FillWeight = 40 });
-        _scheduleGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "assigned", HeaderText = "Назначено", FillWeight = 20 });
-        layout.Controls.Add(_scheduleGrid, 0, 0);
-
-        var buttons = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(0, 8, 0, 0)
-        };
-
-        _newScheduleButton = CreateActionButton("Создать...", NewScheduleButton_Click);
-        _editScheduleButton = CreateActionButton("Изменить...", EditScheduleButton_Click);
-        _assignScheduleButton = CreateActionButton("Назначить...", AssignScheduleButton_Click);
-        var importButton = CreateActionButton("Импорт...", ImportScheduleButton_Click);
-        var exportButton = CreateActionButton("Экспорт...", ExportScheduleButton_Click);
-        var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
-
-        if (!_isAdmin)
-        {
-            buttons.Controls.Add(_newScheduleButton);
-            buttons.Controls.Add(_editScheduleButton);
-            buttons.Controls.Add(_assignScheduleButton);
-        }
-
-        buttons.Controls.Add(importButton);
-        buttons.Controls.Add(exportButton);
-        buttons.Controls.Add(refreshButton);
-        layout.Controls.Add(buttons, 0, 1);
-
-        _schedulesPage.Controls.Add(layout);
-    }
-
-    private void BuildJournalPage()
-    {
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            Padding = new Padding(12)
-        };
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-
-        _journalGrid = CreateGrid();
-        _journalGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "time", HeaderText = "Время", FillWeight = 16 });
-        _journalGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "user", HeaderText = "Пользователь", FillWeight = 13 });
-        _journalGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "feeder", HeaderText = "Кормушка", FillWeight = 16 });
-        _journalGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "action", HeaderText = "Действие", FillWeight = 15 });
-        _journalGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "result", HeaderText = "Результат", FillWeight = 33 });
-        _journalGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "mass", HeaderText = "Масса, г", FillWeight = 7 });
-        layout.Controls.Add(_journalGrid, 0, 0);
-
-        var buttons = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(0, 8, 0, 0)
-        };
-        var exportButton = CreateActionButton("Экспорт CSV...", ExportJournalButton_Click);
-        var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
-        _journalFeederFilter = new ComboBox { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
-        _journalActionFilter = new ComboBox { Width = 170, DropDownStyle = ComboBoxStyle.DropDownList };
-        _journalFeederFilter.Items.Add("Все кормушки");
-        _journalActionFilter.Items.Add("Все действия");
-        _journalFeederFilter.SelectedIndex = 0;
-        _journalActionFilter.SelectedIndex = 0;
-        _journalFeederFilter.SelectedIndexChanged += (_, _) => RefreshJournalGrid();
-        _journalActionFilter.SelectedIndexChanged += (_, _) => RefreshJournalGrid();
-        buttons.Controls.Add(exportButton);
-        buttons.Controls.Add(refreshButton);
-        buttons.Controls.Add(_journalFeederFilter);
-        buttons.Controls.Add(_journalActionFilter);
-        buttons.Controls.Add(CreateActionButton("Сбросить", (_, _) => { _journalFeederFilter.SelectedIndex = 0; _journalActionFilter.SelectedIndex = 0; }));
-        layout.Controls.Add(buttons, 0, 1);
-
-        _journalPage.Controls.Add(layout);
-    }
-
-    private void BuildAdminPage()
-    {
-        if (_adminPage is null)
-        {
-            return;
-        }
-
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 4,
-            Padding = new Padding(12)
-        };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 82F));
-
-        layout.Controls.Add(
-            new Label
+            menu.Items.Add("Снять расписание").Click += (_, _) =>
             {
-                Text = "Пользователи системы",
-                Font = new Font("Segoe UI Semibold", 10F),
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft
-            },
-            0,
-            0);
-
-        _usersGrid = CreateGrid();
-        _usersGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "login", HeaderText = "Логин", FillWeight = 25 });
-        _usersGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "name", HeaderText = "Имя", FillWeight = 45 });
-        _usersGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "role", HeaderText = "Роль", FillWeight = 30 });
-        layout.Controls.Add(_usersGrid, 0, 1);
-
-        var userButtons = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(0, 8, 0, 0)
-        };
-        var registerButton = CreateActionButton("Зарегистрировать владельца...", RegisterOwnerButton_Click);
-        var addFeederButton = CreateActionButton("Добавить кормушку...", AddFeederButton_Click);
-        var refreshButton = CreateActionButton("Обновить", (_, _) => RefreshAll());
-        userButtons.Controls.Add(registerButton);
-        userButtons.Controls.Add(addFeederButton);
-        userButtons.Controls.Add(refreshButton);
-        layout.Controls.Add(userButtons, 0, 2);
-
-        var speedPanel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 3,
-            RowCount = 1,
-            Padding = new Padding(0, 12, 0, 0)
-        };
-        speedPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145F));
-        speedPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 390F));
-        speedPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        speedPanel.Controls.Add(
-            new Label
-            {
-                Text = "Скорость симуляции:",
-                Dock = DockStyle.Fill,
-                TextAlign = ContentAlignment.MiddleLeft
-            },
-            0,
-            0);
-
-        _speedCombo = new ComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            DisplayMember = nameof(SimulationSpeedOption.Title),
-            DataSource = SimulationSpeeds.All.ToList()
-        };
-        _speedCombo.SelectedIndexChanged += SpeedCombo_SelectedIndexChanged;
-        speedPanel.Controls.Add(_speedCombo, 1, 0);
-        var pauseButton = CreateActionButton("Пауза", (_, _) =>
-        {
-            _simulationPaused = !_simulationPaused;
-            _clock.Restart();
-            _system.Journal.Append(_user, null, LogActions.ChangeSpeed, _simulationPaused ? "Симуляция приостановлена." : "Симуляция продолжена.");
-            _controller.SaveOrShow(this);
-            ((Button)speedPanel.GetControlFromPosition(2, 0)!).Text = _simulationPaused ? "Продолжить" : "Пауза";
-        });
-        speedPanel.Controls.Add(pauseButton, 2, 0);
-        layout.Controls.Add(speedPanel, 0, 3);
-
-        _adminPage.Controls.Add(layout);
-        LoadSpeedCombo();
-    }
-
-    private static Button CreateActionButton(string text, EventHandler? onClick = null)
-    {
-        var button = new Button
-        {
-            Text = text,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            MinimumSize = new Size(96, 32),
-            Margin = new Padding(0, 0, 8, 0),
-            Padding = new Padding(8, 0, 8, 0)
-        };
-
-        if (onClick is not null)
-        {
-            button.Click += onClick;
+                try { _system.Schedules.UnassignSchedule(_user, feeder.Id); _controller.SaveOrShow(this); RefreshAll(); }
+                catch (DomainException ex) { MessageBox.Show(this, ex.Message, "Расписание", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            };
         }
-
-        return button;
+        menu.Closed += (_, _) => menu.Dispose();
+        menu.Show(this, new Point(LogicalToDeviceUnits(48), LogicalToDeviceUnits(300)));
     }
 
-    private static BufferedDataGridView CreateGrid()
+    private void SetSimulationSpeed(int multiplier)
     {
-        return new BufferedDataGridView
+        try { _system.Feeders.SetSimulationSpeed(_user, multiplier); _controller.SaveOrShow(this); RefreshAll(); }
+        catch (DomainException ex) { MessageBox.Show(this, ex.Message, "Скорость симуляции", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+    }
+
+    private void ShowNotifications()
+    {
+        using var center = new NotificationCenter(_system, _user);
+        ShowDialogPaused(center);
+        _controller.SaveOrShow(this, quiet: true);
+        UpdateNotifications();
+    }
+
+    private void ShowFeedback(string title, string message)
+    {
+        if (!InterfaceSettings.Current.NotificationsEnabled) return;
+        NotificationToast.Show(this, new AppNotification(Guid.NewGuid().ToString(), title, message,
+            NotificationSeverity.Information, _system.State.SimulationTime, null));
+    }
+
+    private void UpdateNotifications()
+    {
+        var notices = NotificationCenter.GetNotifications(_system, _user);
+        int unread = notices.Count(n => !InterfaceSettings.Current.ReadNotificationKeys.Contains(n.Key));
+        _noticeButton.Text = $"Уведомления · {unread}";
+        _ownerNavigation?.SetUnread(unread);
+        if (InterfaceSettings.Current.NotificationsEnabled)
         {
-            Dock = DockStyle.Fill,
-            AllowUserToAddRows = false,
-            AllowUserToDeleteRows = false,
-            AllowUserToResizeRows = false,
-            ReadOnly = true,
-            MultiSelect = false,
-            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-            RowHeadersVisible = false,
-            BackgroundColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle,
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill,
-            ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize,
-            RowTemplate = { Height = 25 },
-            GridColor = Color.FromArgb(226, 230, 235)
-        };
+            foreach (var notice in notices.Where(n => !_noticeKeys.Contains(n.Key) && InterfaceSettings.Allows(n)).Take(1))
+                if (Visible) NotificationToast.Show(this, notice);
+        }
+        _noticeKeys = notices.Select(n => n.Key).ToHashSet();
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        // Главное окно перестраивает страницы под доступную область.
+        AutoScrollMinSize = Size.Empty;
+        AutoScroll = false;
+        var area = Screen.FromControl(this).WorkingArea;
+        MinimumSize = new Size(Math.Min(LogicalToDeviceUnits(680), area.Width), Math.Min(LogicalToDeviceUnits(380), area.Height));
+
     }
 
     private void MainForm_Shown(object? sender, EventArgs e)
     {
+        LayoutReady = true;
+        _overview?.InitializeLayout();
+        // Перестройка после первоначального масштабирования.
+        OnClientSizeChanged(EventArgs.Empty);
         RefreshAll();
         _clock.Restart();
         _simulationTimer.Start();
@@ -562,7 +429,11 @@ public sealed class MainForm : Form
     {
         var elapsed = _clock.Elapsed;
         _clock.Restart();
-        if (_simulationPaused) return;
+        if (_system.State.SimulationPaused)
+        {
+            if (_tabs.SelectedTab == _overviewPage) _ownerOverview?.Tick();
+            return;
+        }
         if (elapsed > TimeSpan.FromSeconds(2))
         {
             elapsed = TimeSpan.FromSeconds(2);
@@ -585,8 +456,16 @@ public sealed class MainForm : Form
         }
 
         RefreshHeader();
-        UpdateStatus();
+        if (_tabs.SelectedTab == _overviewPage) _ownerOverview?.Tick();
         _tickCounter++;
+        if (_tickCounter % 10 == 0)
+        {
+            UpdateStatus();
+            if (_tabs.SelectedTab == _overviewPage) { _overview?.RefreshData(); _ownerOverview?.RefreshData(); }
+            if (_tabs.SelectedTab == _analyticsPage) _analytics.RefreshData();
+            if (_tabs.SelectedTab == _simulationPage) _simulationWorkspace?.RefreshData();
+            UpdateNotifications();
+        }
 
         if (_tickCounter % 5 == 0 && _tabs.SelectedTab == _feedersPage)
         {
@@ -603,6 +482,9 @@ public sealed class MainForm : Form
     {
         RefreshHeader();
         UpdateStatus();
+        _overview?.RefreshData(); _ownerOverview?.RefreshData();
+        if (_tabs.SelectedTab == _analyticsPage) _analytics.RefreshData();
+        UpdateNotifications();
         RefreshFeederGrid();
         RefreshScheduleGrid();
         RefreshJournalGrid();
@@ -615,7 +497,9 @@ public sealed class MainForm : Form
 
     private void RefreshCurrentTab()
     {
-        if (_tabs.SelectedTab == _feedersPage)
+        if (_tabs.SelectedTab == _overviewPage) { _overview?.RefreshData(); _ownerOverview?.RefreshData(); }
+        else if (_tabs.SelectedTab == _analyticsPage) _analytics.RefreshData();
+        else if (_tabs.SelectedTab == _feedersPage)
         {
             RefreshFeederGrid();
         }
@@ -627,6 +511,7 @@ public sealed class MainForm : Form
         {
             RefreshJournalGrid();
         }
+        else if (_tabs.SelectedTab == _simulationPage) _simulationWorkspace?.RefreshData();
         else if (_tabs.SelectedTab == _adminPage)
         {
             RefreshUserGrid();
@@ -636,9 +521,11 @@ public sealed class MainForm : Form
 
     private void RefreshHeader()
     {
-        _userValueLabel.Text = $"{_user.DisplayName} ({DisplayNames.Role(_user.Role)})";
-        _timeValueLabel.Text = _system.State.SimulationTime.ToString("dd.MM.yyyy HH:mm:ss");
-        _speedValueLabel.Text = GetSpeedHeaderText(_system.State.SimulationSpeedMultiplier);
+        if (_tabs.SelectedTab == _overviewPage) SetPageTitle(_overviewPage.Text);
+        _timeValueLabel.Text = _system.State.SimulationTime.ToString(_isAdmin ? "dd.MM.yyyy HH:mm:ss" : "HH:mm");
+        _speedValueLabel.Text = !_isAdmin ? (_system.State.SimulationPaused ? "Симуляция на паузе" : $"Симуляция ×{_system.State.SimulationSpeedMultiplier}") : _system.State.SimulationPaused
+            ? "Пауза"
+            : GetSpeedHeaderText(_system.State.SimulationSpeedMultiplier);
     }
 
     private static string GetSpeedHeaderText(int multiplier)
@@ -658,269 +545,14 @@ public sealed class MainForm : Form
     {
         _usersStatus.Text = $"Пользователей: {_system.UserCount}";
         _feedersStatus.Text = $"Кормушек: {_system.FeederCount}";
-        _massStatus.Text = $"Выдано корма: {_system.TotalDispensedGrams:0.###} г";
+        _massStatus.Text = $"Выдано за всё время: {_system.TotalDispensedGrams:0.###} г";
     }
 
-    private void RefreshFeederGrid()
-    {
-        var selectedId = GetSelectedId(_feederGrid);
-        var feeders = _system.Feeders.GetVisibleFeeders(_user);
-        var sameRows = _feederGrid.Rows.Count == feeders.Count &&
-                       feeders.Select((feeder, index) =>
-                           _feederGrid.Rows[index].Tag is Guid id && id == feeder.Id).All(match => match);
-
-        if (!sameRows)
-        {
-            _feederGrid.SuspendLayout();
-            _feederGrid.Rows.Clear();
-            foreach (var feeder in feeders)
-            {
-                var index = _feederGrid.Rows.Add();
-                _feederGrid.Rows[index].Tag = feeder.Id;
-            }
-
-            _feederGrid.ResumeLayout();
-        }
-
-        var owners = _system.State.Users.ToDictionary(user => user.Id, user => user.DisplayName);
-        for (var index = 0; index < feeders.Count; index++)
-        {
-            UpdateFeederRow(_feederGrid.Rows[index], feeders[index], owners);
-        }
-        RefreshFeederDetails();
-
-        if (feeders.Count == 0)
-        {
-            return;
-        }
-
-        if (selectedId is { } id && TrySelectRow(_feederGrid, id))
-        {
-            return;
-        }
-
-        if (_feederGrid.SelectedRows.Count == 0)
-        {
-            SelectFirstRow(_feederGrid);
-        }
-    }
-
-    private void RefreshFeederDetails()
-    {
-        if (_feederDetails is null || _hopperProgress is null) return;
-        var id = GetSelectedId(_feederGrid);
-        var feeder = _system.Feeders.GetVisibleFeeders(_user).FirstOrDefault(item => item.Id == id);
-        if (feeder is null)
-        {
-            _hopperProgress.Value = 0;
-            _feederDetails.Text = "Выберите кормушку.";
-            return;
-        }
-        _hopperProgress.Value = feeder.CapacityGrams <= 0 ? 0 : (int)Math.Clamp(feeder.HopperGrams / feeder.CapacityGrams * 100m, 0m, 100m);
-        var next = _system.Schedules.GetNextFeeding(feeder.Id);
-        var cat = feeder.ActiveFeeding is not null ? "ожидает завершения подачи" : feeder.BowlGrams > 0 ? "ест" : "миска пуста";
-        _feederDetails.Text = $"{feeder.Name}\n\nТип: {DisplayNames.FeederTypeName(feeder.Type)}\nКорм в баке: {feeder.HopperGrams:0.##} / {feeder.CapacityGrams:0.##} г\nВ миске: {feeder.BowlGrams:0.##} г\nКот: {cat}\nРасписание: {_system.Schedules.GetAssignedScheduleName(feeder.Id) ?? "нет"}\nСледующее кормление: {(next is null ? "нет" : next.Value.Time.ToString("dd.MM HH:mm"))}\nМетки: {string.Join(", ", feeder.Labels)}";
-    }
-
-    private void UpdateFeederRow(
-        DataGridViewRow row,
-        Feeder feeder,
-        IReadOnlyDictionary<Guid, string> owners)
-    {
-        var ownerName = owners.TryGetValue(feeder.OwnerId, out var name) ? name : "—";
-        var scheduleName = _system.Schedules.GetAssignedScheduleName(feeder.Id) ?? "—";
-        var labels = feeder.Labels.Count == 0 ? "—" : string.Join(", ", feeder.Labels);
-        var state = feeder.ActiveFeeding is { } active
-            ? $"Подача: {active.DispensedGrams:0.##} / {active.RequestedGrams:0.##} г"
-            : "Ожидание";
-        var sensors = new List<string>();
-        if (feeder.IsHopperEmpty())
-        {
-            sensors.Add("Бак пуст");
-        }
-
-        if (feeder.BowlGrams <= 0m)
-        {
-            sensors.Add("Миска пуста");
-        }
-
-        var sensorsText = sensors.Count == 0 ? "—" : string.Join(" · ", sensors);
-
-        row.Cells[0].Value = feeder.Name;
-        row.Cells[1].Value = ownerName;
-        row.Cells[2].Value = DisplayNames.FeederTypeName(feeder.Type);
-        row.Cells[3].Value = $"{feeder.HopperGrams:0.###} / {feeder.CapacityGrams:0.###}";
-        row.Cells[4].Value = feeder.BowlGrams.ToString("0.###");
-        row.Cells[5].Value = labels;
-        row.Cells[6].Value = scheduleName;
-        var next = _system.Schedules.GetNextFeeding(feeder.Id);
-        row.Cells[7].Value = next is null ? "—" : $"{next.Value.Time:dd.MM HH:mm} · день {next.Value.Feeding.Day} · {(feeder.Type == FeederType.Portioner ? $"{next.Value.Feeding.Portions} порц." : $"{next.Value.Feeding.TargetGrams:0.##} г")}";
-        row.Cells[8].Value = state;
-        row.Cells[9].Value = sensorsText;
-
-        row.Cells[0].ToolTipText = feeder.Name;
-        row.Cells[1].ToolTipText = ownerName;
-        row.Cells[2].ToolTipText = DisplayNames.FeederTypeName(feeder.Type);
-        row.Cells[5].ToolTipText = labels;
-        row.Cells[6].ToolTipText = scheduleName;
-        row.Cells[8].ToolTipText = state;
-        row.Cells[9].ToolTipText = sensorsText;
-
-        row.DefaultCellStyle.BackColor = feeder.ActiveFeeding is null
-            ? Color.White
-            : Color.FromArgb(255, 248, 224);
-    }
-
-    private void RefreshScheduleGrid()
-    {
-        var selectedId = GetSelectedId(_scheduleGrid);
-        var schedules = _system.Schedules.GetSchedules(_user);
-
-        _scheduleGrid.SuspendLayout();
-        _scheduleGrid.Rows.Clear();
-        foreach (var schedule in schedules)
-        {
-            var feedings = string.Join(
-                "; ",
-                schedule.Feedings
-                    .OrderBy(feeding => feeding.Day)
-                    .ThenBy(feeding => feeding.Time)
-                    .Select(feeding => $"д{feeding.Day} {feeding.Time:HH:mm}"));
-            var assigned = _system.Schedules.GetAssignedFeederCount(schedule.Id);
-            var index = _scheduleGrid.Rows.Add(
-                schedule.Name,
-                $"{schedule.CycleDays} дн.",
-                feedings,
-                $"{assigned} корм.");
-            _scheduleGrid.Rows[index].Tag = schedule.Id;
-        }
-
-        _scheduleGrid.ResumeLayout();
-
-        if (schedules.Count == 0)
-        {
-            return;
-        }
-
-        if (selectedId is { } id && TrySelectRow(_scheduleGrid, id))
-        {
-            return;
-        }
-
-        SelectFirstRow(_scheduleGrid);
-    }
-
-    private void RefreshJournalGrid()
-    {
-        var selectedId = GetSelectedId(_journalGrid);
-        var firstRow = _journalGrid.FirstDisplayedScrollingRowIndex;
-        var allEntries = _system.Journal.GetVisibleEntries(_user);
-        foreach (var name in allEntries.Select(entry => entry.FeederName).Where(name => !string.IsNullOrEmpty(name)).Distinct())
-            if (!_journalFeederFilter.Items.Contains(name)) _journalFeederFilter.Items.Add(name!);
-        foreach (var action in allEntries.Select(entry => entry.Action).Distinct())
-            if (!_journalActionFilter.Items.Contains(action)) _journalActionFilter.Items.Add(action);
-        var entries = allEntries
-            .Where(entry => _journalFeederFilter.SelectedIndex <= 0 || entry.FeederName == (string)_journalFeederFilter.SelectedItem!)
-            .Where(entry => _journalActionFilter.SelectedIndex <= 0 || entry.Action == (string)_journalActionFilter.SelectedItem!)
-            .OrderByDescending(entry => entry.Time)
-            .ToList();
-
-        _journalGrid.SuspendLayout();
-        _journalGrid.Rows.Clear();
-        foreach (var entry in entries)
-        {
-            var result = entry.Result
-                .Replace("\r", " ", StringComparison.Ordinal)
-                .Replace("\n", " ", StringComparison.Ordinal);
-            var index = _journalGrid.Rows.Add(
-                entry.Time.ToString("dd.MM.yyyy HH:mm:ss"),
-                entry.UserName ?? "—",
-                entry.FeederName ?? "—",
-                entry.Action,
-                result,
-                entry.DispensedGrams?.ToString("0.###") ?? string.Empty);
-            _journalGrid.Rows[index].Tag = entry.Id;
-        }
-
-        _journalGrid.ResumeLayout();
-        if (firstRow >= 0 && firstRow < _journalGrid.Rows.Count) _journalGrid.FirstDisplayedScrollingRowIndex = firstRow;
-
-        if (entries.Count == 0)
-        {
-            return;
-        }
-
-        if (selectedId is { } id && TrySelectRow(_journalGrid, id))
-        {
-            return;
-        }
-
-        SelectFirstRow(_journalGrid);
-    }
-
-    private void RefreshUserGrid()
-    {
-        if (_usersGrid is null || !_isAdmin)
-        {
-            return;
-        }
-
-        var users = _system.Accounts.GetAllUsers(_user);
-        _usersGrid.SuspendLayout();
-        _usersGrid.Rows.Clear();
-        foreach (var user in users)
-        {
-            _usersGrid.Rows.Add(user.Login, user.DisplayName, DisplayNames.Role(user.Role));
-        }
-
-        _usersGrid.ResumeLayout();
-    }
-
-    private void LoadSpeedCombo()
-    {
-        if (_speedCombo is null)
-        {
-            return;
-        }
-
-        _loadingSpeed = true;
-        try
-        {
-            _speedCombo.SelectedItem = SimulationSpeeds.All
-                .FirstOrDefault(option => option.Multiplier == _system.State.SimulationSpeedMultiplier);
-        }
-        finally
-        {
-            _loadingSpeed = false;
-        }
-    }
-
-    private void SpeedCombo_SelectedIndexChanged(object? sender, EventArgs e)
-    {
-        if (_loadingSpeed || _speedCombo?.SelectedItem is not SimulationSpeedOption option)
-        {
-            return;
-        }
-
-        var currentMultiplier = _system.State.SimulationSpeedMultiplier;
-        if (option.Multiplier == currentMultiplier)
-        {
-            return;
-        }
-
-        try
-        {
-            _system.Feeders.SetSimulationSpeed(_user, option.Multiplier);
-            _controller.SaveOrShow(this);
-            RefreshHeader();
-        }
-        catch (DomainException ex)
-        {
-            _controller.SaveOrShow(this);
-            MessageBox.Show(this, ex.Message, "Скорость симуляции", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            LoadSpeedCombo();
-        }
-    }
+    private void RefreshFeederGrid() { _feederWorkspace?.RefreshData(); _feederMonitor?.RefreshData(); }
+    private void RefreshScheduleGrid() => _scheduleWorkspace.RefreshData();
+    private void RefreshJournalGrid() => _historyWorkspace.RefreshData();
+    private void RefreshUserGrid() => _adminWorkspace?.RefreshData();
+    private void LoadSpeedCombo() => _simulationWorkspace?.RefreshData();
 
     private void FeedButton_Click(object? sender, EventArgs e)
     {
@@ -945,12 +577,7 @@ public sealed class MainForm : Form
         {
             var result = _system.Feeding.StartManualFeeding(_user, feeder.Id, dialog.Amount);
             _controller.SaveOrShow(this);
-            MessageBox.Show(
-                this,
-                result.Message,
-                "Ручная выдача",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+            ShowFeedback("Ручная выдача", result.Message);
         }
         catch (DomainException ex)
         {
@@ -985,12 +612,7 @@ public sealed class MainForm : Form
         {
             var total = _system.Feeders.ReplenishHopper(_user, feeder.Id, dialog.Grams);
             _controller.SaveOrShow(this);
-            MessageBox.Show(
-                this,
-                $"Бак пополнен. Сейчас в баке {total:0.###} г.",
-                "Пополнение",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
+            UpdateNotifications();
         }
         catch (DomainException ex)
         {
@@ -1025,7 +647,7 @@ public sealed class MainForm : Form
         {
             _system.Feeders.SetLabels(_user, feeder.Id, dialog.Labels);
             _controller.SaveOrShow(this);
-            MessageBox.Show(this, "Метки сохранены.", "Метки", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            ShowFeedback("Метки", "Метки сохранены.");
         }
         catch (DomainException ex)
         {
@@ -1058,8 +680,9 @@ public sealed class MainForm : Form
                 dialog.Feedings);
             _controller.SaveOrShow(this);
             RefreshScheduleGrid();
-            TrySelectRow(_scheduleGrid, schedule.Id);
-            MessageBox.Show(this, "Расписание создано.", "Расписания", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _selectedScheduleId = schedule.Id;
+            _scheduleWorkspace.SelectItem(schedule.Id);
+            ShowFeedback("Расписания", "Расписание создано.");
         }
         catch (DomainException ex)
         {
@@ -1102,8 +725,9 @@ public sealed class MainForm : Form
                 dialog.Feedings);
             _controller.SaveOrShow(this);
             RefreshScheduleGrid();
-            TrySelectRow(_scheduleGrid, schedule.Id);
-            MessageBox.Show(this, "Расписание сохранено.", "Расписания", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            _selectedScheduleId = schedule.Id;
+            _scheduleWorkspace.SelectItem(schedule.Id);
+            ShowFeedback("Расписания", "Расписание сохранено.");
         }
         catch (DomainException ex)
         {
@@ -1136,7 +760,8 @@ public sealed class MainForm : Form
             .Where(assignment => assignment.ScheduleId == schedule.Id)
             .Select(assignment => assignment.FeederId)
             .ToHashSet();
-        using var dialog = new AssignScheduleForm(schedule.Name, feeders, preselected);
+        var current = feeders.ToDictionary(feeder => feeder.Id, feeder => _system.Schedules.GetAssignedScheduleName(feeder.Id));
+        using var dialog = new AssignScheduleForm(schedule.Name, feeders, preselected, current);
         if (ShowDialogPaused(dialog) != DialogResult.OK)
         {
             return;
@@ -1144,13 +769,13 @@ public sealed class MainForm : Form
 
         try
         {
-            var count = _system.Schedules.AssignSchedule(_user, schedule.Id, dialog.SelectedFeederIds);
+            _system.Schedules.SetScheduleAssignments(_user, schedule.Id, dialog.SelectedFeederIds);
             _controller.SaveOrShow(this);
             RefreshScheduleGrid();
             RefreshFeederGrid();
             MessageBox.Show(
                 this,
-                $"Расписание назначено кормушкам: {count}.",
+                $"Назначения сохранены. Выбрано кормушек: {dialog.SelectedFeederIds.Count}.",
                 "Расписания",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -1182,7 +807,8 @@ public sealed class MainForm : Form
             var schedule = _system.Schedules.ImportSchedule(_user, dialog.FileName);
             _controller.SaveOrShow(this);
             RefreshScheduleGrid();
-            TrySelectRow(_scheduleGrid, schedule.Id);
+            _selectedScheduleId = schedule.Id;
+            _scheduleWorkspace.SelectItem(schedule.Id);
             MessageBox.Show(
                 this,
                 $"Импортировано расписание «{schedule.Name}».",
@@ -1291,7 +917,7 @@ public sealed class MainForm : Form
             _controller.SaveOrShow(this);
             RefreshUserGrid();
             UpdateStatus();
-            MessageBox.Show(this, "Владелец зарегистрирован.", "Администрирование", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            ShowFeedback("Пользователи", "Владелец зарегистрирован.");
         }
         catch (DomainException ex)
         {
@@ -1334,7 +960,7 @@ public sealed class MainForm : Form
             _controller.SaveOrShow(this);
             RefreshFeederGrid();
             UpdateStatus();
-            MessageBox.Show(this, "Кормушка добавлена.", "Администрирование", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            ShowFeedback("Кормушки", "Кормушка добавлена.");
         }
         catch (DomainException ex)
         {
@@ -1387,64 +1013,12 @@ public sealed class MainForm : Form
         }
     }
 
-    private Feeder RequireSelectedFeeder()
-    {
-        if (_feederGrid.SelectedRows.Count == 0 ||
-            _feederGrid.SelectedRows[0].Tag is not Guid feederId)
-        {
-            throw new DomainException("Выберите кормушку в таблице.");
-        }
+    private Feeder RequireSelectedFeeder() =>
+        _system.Feeders.GetVisibleFeeder(_user, _selectedFeederId ?? throw new DomainException("Выберите кормушку."));
 
-        return _system.Feeders.GetVisibleFeeder(_user, feederId);
-    }
-
-    private Schedule RequireSelectedSchedule()
-    {
-        if (_scheduleGrid.SelectedRows.Count == 0 ||
-            _scheduleGrid.SelectedRows[0].Tag is not Guid scheduleId)
-        {
-            throw new DomainException("Выберите расписание в таблице.");
-        }
-
-        return _system.Schedules.GetSchedules(_user)
-            .FirstOrDefault(schedule => schedule.Id == scheduleId)
-            ?? throw new DomainException("Расписание не найдено.");
-    }
-
-    private static Guid? GetSelectedId(DataGridView grid)
-    {
-        return grid.SelectedRows.Count > 0 && grid.SelectedRows[0].Tag is Guid id
-            ? id
-            : null;
-    }
-
-    private static bool TrySelectRow(DataGridView grid, Guid id)
-    {
-        foreach (DataGridViewRow row in grid.Rows)
-        {
-            if (row.Tag is Guid rowId && rowId == id)
-            {
-                grid.ClearSelection();
-                row.Selected = true;
-                grid.CurrentCell = row.Cells[0];
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static void SelectFirstRow(DataGridView grid)
-    {
-        if (grid.Rows.Count == 0)
-        {
-            return;
-        }
-
-        grid.ClearSelection();
-        grid.Rows[0].Selected = true;
-        grid.CurrentCell = grid.Rows[0].Cells[0];
-    }
+    private Schedule RequireSelectedSchedule() =>
+        _system.Schedules.GetSchedules(_user).FirstOrDefault(s => s.Id == _selectedScheduleId)
+        ?? throw new DomainException("Выберите расписание.");
 
     private static string SanitizeFileName(string name)
     {

@@ -1,6 +1,6 @@
 namespace CatFeeder.WinForms;
 
-public sealed class RegisterOwnerForm : Form
+public sealed class RegisterOwnerForm : ScalableForm
 {
     private readonly TextBox _loginBox;
     private readonly TextBox _nameBox;
@@ -15,7 +15,7 @@ public sealed class RegisterOwnerForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(470, 310);
+        ClientSize = new Size(490, 340);
         Font = new Font("Segoe UI", 9F);
         BackColor = Color.White;
 
@@ -33,7 +33,7 @@ public sealed class RegisterOwnerForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 16F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 52F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
 
         AddRowLabel(layout, 0, "Логин:");
@@ -66,7 +66,7 @@ public sealed class RegisterOwnerForm : Form
 
         var hint = new Label
         {
-            Text = "Пароль: не короче 4 символов. Он будет сохранён как хеш с солью.",
+            Text = "Пароль должен содержать не менее 4 символов.",
             ForeColor = Color.FromArgb(100, 110, 120),
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft
@@ -84,7 +84,7 @@ public sealed class RegisterOwnerForm : Form
         var okButton = new Button
         {
             Text = "Зарегистрировать",
-            Width = 140,
+            Width = 175,
             Height = 32
         };
         okButton.Click += (_, _) => ValidateAndClose();
@@ -103,6 +103,7 @@ public sealed class RegisterOwnerForm : Form
         Controls.Add(layout);
         AcceptButton = okButton;
         CancelButton = cancelButton;
+        DialogTheme.Apply(this);
     }
 
     public string Login { get; private set; } = string.Empty;

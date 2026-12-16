@@ -19,7 +19,8 @@ public static class DemoDataFactory
         var start = DateTime.Today.AddHours(7).AddMinutes(30);
         var state = new AppState
         {
-            SimulationTime = start,
+            SimulationTime = start.Date.AddDays(-3).AddHours(7),
+            IsDemonstration = true,
             SimulationSpeedMultiplier = 60
         };
 
@@ -108,6 +109,26 @@ public static class DemoDataFactory
             });
 
         system.Schedules.AssignSchedule(anna, schedule.Id, new[] { kitchen.Id, hallway.Id });
+
+        var borisSchedule = system.Schedules.CreateSchedule(boris, "Демо: дача", 1, new[]
+        {
+            new ScheduledFeeding { Day = 1, Time = new TimeOnly(8, 0), Portions = 5, TargetGrams = 25 },
+            new ScheduledFeeding { Day = 1, Time = new TimeOnly(18, 0), Portions = 5, TargetGrams = 25 }
+        });
+        system.Schedules.AssignSchedule(boris, borisSchedule.Id, new[] { dacha.Id });
+
+        // История создаётся только для нового демонстрационного состояния через симуляцию.
+        for (int day = 0; day < 3; day++)
+        {
+            system.Simulation.AdvanceSimulation(TimeSpan.FromHours(5));
+            system.Feeding.StartManualFeeding(anna, kitchen.Id, 1);
+            system.Simulation.AdvanceSimulation(TimeSpan.FromHours(19));
+        }
+        system.Simulation.AdvanceSimulation(TimeSpan.FromMinutes(15));
+        system.Feeding.StartManualFeeding(anna, kitchen.Id, 1);
+        system.Simulation.AdvanceSimulation(TimeSpan.FromMinutes(15));
+        if (kitchen.HopperGrams < 700) system.Feeders.ReplenishHopper(anna, kitchen.Id, 700 - kitchen.HopperGrams);
+        if (hallway.HopperGrams < 500) system.Feeders.ReplenishHopper(anna, hallway.Id, 500 - hallway.HopperGrams);
 
         return system;
     }

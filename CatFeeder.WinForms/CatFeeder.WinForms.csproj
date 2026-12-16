@@ -5,12 +5,16 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationIcon>Resources\Lapka\Brand\Lapka.ico</ApplicationIcon>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>CatFeeder.WinForms</RootNamespace>
     <AssemblyName>CatFeeder.WinForms</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Resources\Lapka\Brand\Lapka.ico" />
+    <EmbeddedResource Include="Resources\Lapka\**\*.png" />
     <ProjectReference Include="..\CatFeeder.Core\CatFeeder.Core.csproj" />
     <ProjectReference Include="..\CatFeeder.Storage\CatFeeder.Storage.csproj" />
   </ItemGroup>

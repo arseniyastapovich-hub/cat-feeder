@@ -27,9 +27,23 @@ public sealed class SimulationService
         _journal = journal;
     }
 
+    public void SetPaused(User actor, bool paused)
+    {
+        if (actor.Role != UserRole.Administrator)
+        {
+            const string message = "Управлять паузой может только администратор.";
+            _journal.Append(actor, null, LogActions.AccessDenied, message);
+            throw new DomainException(message);
+        }
+
+        _state.SimulationPaused = paused;
+        _journal.Append(actor, null, LogActions.ChangeSpeed,
+            paused ? "Симуляция приостановлена." : "Симуляция продолжена.");
+    }
+
     public void AdvanceRealTime(TimeSpan realElapsed)
     {
-        if (realElapsed <= TimeSpan.Zero)
+        if (_state.SimulationPaused || realElapsed <= TimeSpan.Zero)
         {
             return;
         }
@@ -52,7 +66,7 @@ public sealed class SimulationService
 
     public void AdvanceSimulation(TimeSpan simulationDelta)
     {
-        if (simulationDelta <= TimeSpan.Zero)
+        if (_state.SimulationPaused || simulationDelta <= TimeSpan.Zero)
         {
             return;
         }
@@ -66,7 +80,7 @@ public sealed class SimulationService
 
     public void StepOneSecond()
     {
-        if (_state.SimulationTime >= DateTime.MaxValue.AddSeconds(-1))
+        if (_state.SimulationPaused || _state.SimulationTime >= DateTime.MaxValue.AddSeconds(-1))
         {
             return;
         }
@@ -75,8 +89,8 @@ public sealed class SimulationService
         _state.SimulationTime = previous.AddSeconds(1);
 
         _schedules.ProcessDueEvents(previous, _state.SimulationTime);
-        _feeding.AdvanceActiveFeedings(TimeSpan.FromSeconds(1));
         LetCatsEat();
+        _feeding.AdvanceActiveFeedings(TimeSpan.FromSeconds(1));
     }
 
     private void LetCatsEat()

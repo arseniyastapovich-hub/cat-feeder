@@ -1,6 +1,6 @@
 namespace CatFeeder.WinForms;
 
-public sealed class LabelsForm : Form
+public sealed class LabelsForm : ScalableForm
 {
     private readonly ListBox _listBox;
     private readonly TextBox _textBox;
@@ -29,7 +29,7 @@ public sealed class LabelsForm : Form
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 120F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 50F));
@@ -69,12 +69,7 @@ public sealed class LabelsForm : Form
         addButton.Click += (_, _) => AddLabel();
         layout.Controls.Add(addButton, 1, 2);
 
-        var actions = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false
-        };
+        var actions = new Panel { Dock = DockStyle.Fill, Padding = new Padding(0, 4, 0, 4) };
         var removeButton = new Button
         {
             Text = "Удалить",
@@ -82,10 +77,9 @@ public sealed class LabelsForm : Form
             Height = 32
         };
         removeButton.Click += RemoveButton_Click;
+        removeButton.Dock = DockStyle.Left;
+        removeButton.Margin = new Padding(0, 4, 4, 4);
         actions.Controls.Add(removeButton);
-
-        var spacer = new Panel { Width = 120 };
-        actions.Controls.Add(spacer);
 
         var okButton = new Button
         {
@@ -101,14 +95,23 @@ public sealed class LabelsForm : Form
             Width = 100,
             Height = 32
         };
-        actions.Controls.Add(okButton);
-        actions.Controls.Add(cancelButton);
+        var confirmation = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            Width = 228,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false
+        };
+        confirmation.Controls.Add(cancelButton);
+        confirmation.Controls.Add(okButton);
+        actions.Controls.Add(confirmation);
         layout.Controls.Add(actions, 0, 3);
         layout.SetColumnSpan(actions, 2);
 
         Controls.Add(layout);
         AcceptButton = okButton;
         CancelButton = cancelButton;
+        DialogTheme.Apply(this);
         RefreshList();
     }
 

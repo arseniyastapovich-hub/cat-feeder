@@ -17,7 +17,10 @@ public sealed class JournalService
         Feeder? feeder,
         string action,
         string result,
-        decimal? dispensedGrams = null)
+        decimal? dispensedGrams = null,
+        decimal? requestedGrams = null,
+        FeedingOutcome? feedingOutcome = null,
+        bool? operationSucceeded = null)
     {
         var entry = new LogEntry
         {
@@ -28,7 +31,10 @@ public sealed class JournalService
             FeederName = feeder?.Name,
             Action = action,
             Result = result,
-            DispensedGrams = dispensedGrams
+            DispensedGrams = dispensedGrams,
+            RequestedGrams = requestedGrams,
+            FeedingOutcome = feedingOutcome,
+            OperationSucceeded = operationSucceeded
         };
 
         _state.LogEntries.Add(entry);
@@ -84,7 +90,7 @@ public sealed class JournalService
                 actor,
                 null,
                 LogActions.ExportJournal,
-                $"Журнал экспортирован: {Path.GetFileName(path)}. Записей: {rows.Count}.");
+                $"Журнал экспортирован: {Path.GetFileName(path)}. Записей: {rows.Count}.", operationSucceeded: true);
             return rows.Count;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)

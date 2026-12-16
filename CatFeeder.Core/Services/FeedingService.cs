@@ -59,13 +59,13 @@ public sealed class FeedingService
         ScheduledFeeding scheduledFeeding)
     {
         var owner = _state.Users.FirstOrDefault(user => user.Id == schedule.AuthorId);
-        if (schedule.AuthorId != feeder.OwnerId)
+        if (owner?.Role != UserRole.Owner || schedule.AuthorId != feeder.OwnerId)
         {
             _journal.Append(
                 owner,
                 feeder,
                 LogActions.AutomaticFeeding,
-                "Отказ: расписание принадлежит другому владельцу.");
+                "Отказ: расписание принадлежит другому владельцу.", feedingOutcome: FeedingOutcome.Failed);
             return new FeedingStartResult(false, false, 0m, false, "Расписание принадлежит другому владельцу.");
         }
 
@@ -139,6 +139,11 @@ public sealed class FeedingService
         if (feeder.ActiveFeeding is not null)
         {
             Deny(user, feeder, action, "Отказ: кормушка уже выполняет выдачу.");
+        }
+
+        if (amount > int.MaxValue && feeder.Type == FeederType.Portioner)
+        {
+            Deny(user, feeder, action, "Отказ: слишком много порций.");
         }
 
         if (amount <= 0m)
@@ -242,7 +247,8 @@ public sealed class FeedingService
             result = $"Выдача завершена: {actual:0.###} г.";
         }
 
-        _journal.Append(user, feeder, action, result, actual);
+        _journal.Append(user, feeder, action, result, actual, active.RequestedGrams,
+            actual <= Epsilon ? FeedingOutcome.Failed : isPartial ? FeedingOutcome.Partial : FeedingOutcome.Completed);
     }
 
     private void TransferToBowl(Feeder feeder, decimal grams, User? user)
@@ -255,7 +261,11 @@ public sealed class FeedingService
 
         feeder.HopperGrams -= actual;
         feeder.BowlGrams += actual;
-        feeder.BowlEmptyAnnounced = false;
+        if (feeder.BowlEmptyAnnounced)
+        {
+            _journal.Append(user, feeder, "Датчик веса", "В миске появился корм.");
+            feeder.BowlEmptyAnnounced = false;
+        }
 
         if (feeder.HopperGrams <= Epsilon)
         {
@@ -285,7 +295,7 @@ public sealed class FeedingService
     [DoesNotReturn]
     private void Deny(User? actor, Feeder? feeder, string action, string message)
     {
-        _journal.Append(actor, feeder, action, message);
+        _journal.Append(actor, feeder, action, message, feedingOutcome: FeedingOutcome.Failed);
         throw new DomainException(message);
     }
 }

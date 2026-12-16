@@ -150,7 +150,7 @@ public sealed class FeederService
             Deny(actor, feeder, LogActions.Replenish, "Отказ: количество корма должно быть положительным.");
         }
 
-        if (feeder.HopperGrams + grams > feeder.CapacityGrams + 0.0001m)
+        if (grams > feeder.CapacityGrams - feeder.HopperGrams)
         {
             Deny(
                 actor,
@@ -160,17 +160,17 @@ public sealed class FeederService
         }
 
         feeder.HopperGrams += grams;
-        if (feeder.HopperGrams > feeder.CapacityGrams)
+        if (feeder.HopperEmptyAnnounced)
         {
-            feeder.HopperGrams = feeder.CapacityGrams;
+            feeder.HopperEmptyAnnounced = false;
+            _journal.Append(actor, feeder, LogActions.HopperSensor, "В баке появился корм.");
         }
-
-        feeder.HopperEmptyAnnounced = false;
         _journal.Append(
             actor,
             feeder,
             LogActions.Replenish,
-            $"Бак пополнен на {grams:0.###} г. Сейчас {feeder.HopperGrams:0.###} из {feeder.CapacityGrams:0.###} г.");
+            $"Бак пополнен на {grams:0.###} г. Сейчас {feeder.HopperGrams:0.###} из {feeder.CapacityGrams:0.###} г.",
+            operationSucceeded: true);
 
         return feeder.HopperGrams;
     }

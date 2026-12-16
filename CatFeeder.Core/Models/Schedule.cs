@@ -2,6 +2,8 @@ namespace CatFeeder.Core.Models;
 
 public sealed class ScheduledFeeding
 {
+    public Guid Id { get; set; } = Guid.NewGuid();
+
     public int Day { get; set; }
 
     public TimeOnly Time { get; set; }
@@ -14,6 +16,7 @@ public sealed class ScheduledFeeding
     {
         return new ScheduledFeeding
         {
+            Id = Id,
             Day = Day,
             Time = Time,
             Portions = Portions,
