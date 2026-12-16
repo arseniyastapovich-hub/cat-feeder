@@ -17,6 +17,7 @@ public sealed class OwnerOverviewView : UserControl
 
     private readonly CatFeederSystem _system;
     private readonly User _user;
+    private bool IsAdmin => _user.Role == UserRole.Administrator;
     private readonly Action<Feeder, string> _action;
     private readonly Action<string> _navigate;
     private readonly Canvas _canvas;
@@ -75,8 +76,18 @@ public sealed class OwnerOverviewView : UserControl
             if (e.KeyCode is Keys.Enter or Keys.Space or Keys.Down)
             { ShowFeederMenu(); e.Handled = true; }
         };
-        _feed.Click += (_, _) => Act("Покормить");
-        _refill.Click += (_, _) => Act("Пополнить");
+        if (IsAdmin)
+        {
+            _feed.Text = "Мониторинг";
+            _refill.Text = "Симуляция";
+            _feed.Click += (_, _) => _navigate("Кормушки");
+            _refill.Click += (_, _) => _navigate("Управление симуляцией");
+        }
+        else
+        {
+            _feed.Click += (_, _) => Act("Покормить");
+            _refill.Click += (_, _) => Act("Пополнить");
+        }
         _assign.Click += (_, _) =>
         {
             if (Selected is null) _navigate("Кормушки");
@@ -117,7 +128,7 @@ public sealed class OwnerOverviewView : UserControl
 
     private void Act(string action)
     {
-        if (Selected is { } feeder) _action(feeder, action);
+        if (!IsAdmin && Selected is { } feeder) _action(feeder, action);
     }
 
     public void RefreshData()
@@ -155,9 +166,9 @@ public sealed class OwnerOverviewView : UserControl
         bool scheduled = feeder is not null && _system.Schedules.GetAssignment(feeder.Id) is not null;
         _feed.Visible = feeder is not null;
         _refill.Visible = feeder is not null;
-        _feed.Enabled = feeder is not null && !feeder.IsHopperEmpty() && !_system.State.SimulationPaused;
+        _feed.Enabled = IsAdmin || feeder is not null && !feeder.IsHopperEmpty() && !_system.State.SimulationPaused;
         _refill.Enabled = feeder is not null;
-        _assign.Visible = feeder is null || !scheduled;
+        _assign.Visible = feeder is null || (!IsAdmin && !scheduled);
         _assign.Text = feeder is null ? "Добавить кормушку" : "Назначить расписание";
         _selector.Text = feeder?.Name ?? "Выберите кормушку";
         _selector.Enabled = _feeders.Count > 0;
@@ -346,8 +357,8 @@ public sealed class OwnerOverviewView : UserControl
             var feeder = _owner.Selected;
             float x = _hero.X + 20, y = _hero.Y + 66;
             string status = feeder is null ? "Нет кормушек" : _owner._system.State.SimulationPaused ? "На паузе" :
-                feeder.IsHopperEmpty() ? "Бак пуст" : _owner._scene.IsDispensing ? "Идёт выдача" : _owner._scene.IsEating ? "Кот ест" : "Ожидание";
-            using (var dot = new SolidBrush(feeder is null || feeder.IsHopperEmpty() || _owner._system.State.SimulationPaused ? Orange : Olive))
+                feeder.IsHopperEmpty() ? "Бак пуст" : _owner._scene.IsDispensing ? "Идёт выдача" : _owner._scene.IsEating ? "Кот ест" : feeder.HopperGrams < feeder.CapacityGrams * .15m ? "Мало корма" : "Ожидание";
+            using (var dot = new SolidBrush(feeder is null || feeder.HopperGrams < feeder.CapacityGrams * .15m || feeder.IsHopperEmpty() || _owner._system.State.SimulationPaused ? Orange : Olive))
                 g.FillEllipse(dot, x + _owner._selector.Width / _scale + 16, _hero.Y + 29, 12, 12);
             Draw(g, status, x + _owner._selector.Width / _scale + 36, _hero.Y + 24, 14, true, Ink, 180);
 
@@ -372,7 +383,7 @@ public sealed class OwnerOverviewView : UserControl
             }
             else if (feeder is not null)
             {
-                Draw(g, "Добавьте время кормления в разделе расписаний", x, y + 40, 14, false, Ink, _hero.Width * .36f);
+                Draw(g, _owner.IsAdmin ? "Владелец ещё не назначил расписание" : "Добавьте время кормления в разделе расписаний", x, y + 40, 14, false, Ink, _hero.Width * .36f);
 
             }
         }

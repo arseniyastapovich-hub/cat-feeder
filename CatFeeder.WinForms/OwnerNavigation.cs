@@ -21,7 +21,7 @@ public sealed class OwnerNavigation : Panel
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
         foreach (var page in pages.Where(p => p != "Настройки"))
         {
-            string caption = page switch { "Статистика" => "Аналитика", "Журнал" => "История", _ => page };
+            string caption = page switch { "Обзор системы" => "Обзор", "Управление симуляцией" => "Симуляция", "Статистика" => "Аналитика", "Журнал" => "История", _ => page };
             var button = Make(caption, () => navigate(page));
             button.Tag = page;
             _tabs.Add(page, button);
@@ -94,11 +94,12 @@ public sealed class OwnerNavigation : Panel
         foreach (var b in new[] { _profile, _settings, _notifications })
         { right -= D(42); b.SetBounds(right, D(5), D(40), D(46)); right -= D(4); }
         int x = D(124);
-        bool compact = ClientSize.Width < D(820);
+        int available = Math.Max(0, right - x - D(12));
+        int natural = _tabs.Values.Sum(b => D(32) + TextRenderer.MeasureText(b.Text, b.Font).Width);
+        bool compact = available < natural;
         _menu.Visible = compact;
         _menu.SetBounds(x, D(4), D(110), D(47));
-        int available = Math.Max(0, right - x - D(12));
-        int natural = _tabs.Values.Sum(b => D(24) + TextRenderer.MeasureText(b.Text, b.Font).Width + D(8));
+
         int extra = _tabs.Count == 0 ? 0 : Math.Max(0, available - natural) / _tabs.Count;
         foreach (var b in _tabs.Values)
         {

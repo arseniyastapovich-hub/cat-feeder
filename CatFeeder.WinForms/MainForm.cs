@@ -17,7 +17,6 @@ public sealed partial class MainForm : ScalableForm
     private readonly System.Windows.Forms.Timer _autoSaveTimer;
     private readonly Stopwatch _clock = new();
 
-    private OverviewView _overview = null!;
     private AnalyticsView _analytics = null!;
     private FeederWorkspace? _feederWorkspace;
     private FeederMonitor? _feederMonitor;
@@ -26,7 +25,6 @@ public sealed partial class MainForm : ScalableForm
     private AdminWorkspace? _adminWorkspace;
     private SimulationWorkspace? _simulationWorkspace;
     private Guid? _selectedFeederId, _selectedScheduleId;
-    private WorkspaceSidebar _sidebar = null!;
     private OwnerNavigation? _ownerNavigation;
     private OwnerOverviewView? _ownerOverview;
     private Label _pageTitle = null!;
@@ -133,27 +131,12 @@ public sealed partial class MainForm : ScalableForm
         _historyWorkspace = new HistoryWorkspace(_system, _user);
         _historyWorkspace.ActionRequested += WorkspaceAction;
         _journalPage.Controls.Add(_historyWorkspace);
-        if (_isAdmin)
-        {
-            _overview = new OverviewView(_system, _user, FeederAction, Navigate) { Dock = DockStyle.Fill };
-            _overviewPage.Controls.Add(_overview);
-        }
-        else
-        {
-            _ownerOverview = new OwnerOverviewView(_system, _user, FeederAction, Navigate) { Dock = DockStyle.Fill };
-            _overviewPage.Controls.Add(_ownerOverview);
-        }
+        _ownerOverview = new OwnerOverviewView(_system, _user, FeederAction, Navigate) { Dock = DockStyle.Fill };
+        _overviewPage.Controls.Add(_ownerOverview);
         _analytics = new AnalyticsView(_system, _user) { Dock = DockStyle.Fill };
         _analyticsPage.Controls.Add(_analytics);
         _settingsPage.Controls.Add(new SettingsView(_controller, _user, ShowNotifications) { Dock = DockStyle.Fill });
 
-        if (_isAdmin)
-        {
-            _sidebar = new WorkspaceSidebar(_pages.Keys, _user.DisplayName, DisplayNames.Role(_user.Role), Navigate,
-                () => LogoutButton_Click(this, EventArgs.Empty)) { Dock = DockStyle.Fill };
-            shell.Controls.Add(_sidebar, 0, 0);
-        }
-        else
         {
             shell.ColumnStyles.Clear();
             shell.ColumnCount = 1;
@@ -180,7 +163,6 @@ public sealed partial class MainForm : ScalableForm
         _massStatus = new ToolStripStatusLabel();
         footer.Items.Add(_usersStatus); footer.Items.Add(new ToolStripSeparator());
         footer.Items.Add(_feedersStatus); footer.Items.Add(new ToolStripSeparator()); footer.Items.Add(_massStatus);
-        if (!_isAdmin)
         {
             footer.BackColor = Color.FromArgb(252, 249, 243);
             footer.ForeColor = Color.FromArgb(50, 21, 37);
@@ -191,48 +173,21 @@ public sealed partial class MainForm : ScalableForm
             footer.Items.Add(history);
         }
         work.Controls.Add(footer, 0, 2);
-        shell.Controls.Add(work, _isAdmin ? 1 : 0, _isAdmin ? 0 : 1);
+        shell.Controls.Add(work, 0, 1);
         Controls.Add(shell);
-        bool? compactNavigation = null, compactHeader = null;
         void AdaptWorkspace()
         {
-            if (!LayoutReady || !IsHandleCreated || !Visible) return;
-            float scale = DeviceDpi / 96f;
-            bool narrow = InterfaceSettings.Current.Compact || ClientSize.Width / scale < 1050;
-            if (_isAdmin && compactNavigation != narrow)
-            {
-                compactNavigation = narrow;
-                shell.ColumnStyles[0].Width = LogicalToDeviceUnits(narrow ? 68 : 224);
-                _sidebar.SetCompact(narrow);
-            }
-            var header = (TableLayoutPanel)work.GetControlFromPosition(0, 0)!;
-            bool stacked = _isAdmin && ClientSize.Width / scale - (narrow ? 68 : 224) < 800;
-            if (!_isAdmin) SetPageTitle(_tabs.SelectedTab?.Text ?? "Обзор");
-            if (compactHeader != stacked)
-            {
-                compactHeader = stacked;
-                var info = header.GetControlFromPosition(1, 0) ?? header.GetControlFromPosition(0, 1)!;
-                header.SuspendLayout();
-                header.ColumnStyles.Clear(); header.RowStyles.Clear();
-                header.ColumnCount = stacked ? 1 : 2; header.RowCount = stacked ? 2 : 1;
-                header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-                if (!stacked) header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-                if (stacked) { header.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(30))); header.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); }
-                header.SetCellPosition(info, new TableLayoutPanelCellPosition(stacked ? 0 : 1, stacked ? 1 : 0));
-                work.RowStyles[0].Height = LogicalToDeviceUnits(stacked ? 96 : 64);
-                header.ResumeLayout(true);
-            }
+            if (LayoutReady && Visible) SetPageTitle(_tabs.SelectedTab?.Text ?? overviewName);
         }
         ClientSizeChanged += (_, _) => AdaptWorkspace();
         Shown += (_, _) => AdaptWorkspace();
-        EventHandler settingsChanged = (_, _) => { AdaptWorkspace(); _overview?.RefreshLayout(); _ownerOverview?.PerformLayout(); };
+        EventHandler settingsChanged = (_, _) => { AdaptWorkspace(); _ownerOverview?.PerformLayout(); };
         InterfaceSettings.Changed += settingsChanged;
         FormClosed += (_, _) => InterfaceSettings.Changed -= settingsChanged;
         _tabs.SelectedIndexChanged += (_, _) =>
         {
             var name = _tabs.SelectedTab?.Text ?? overviewName;
             SetPageTitle(name);
-            _sidebar?.SelectPage(name);
             _ownerNavigation?.SelectPage(name);
             RefreshCurrentTab();
         };
@@ -243,7 +198,7 @@ public sealed partial class MainForm : ScalableForm
     private Control BuildWorkspaceHeader()
     {
         var header = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1,
-            BackColor = _isAdmin ? LapkaTheme.Surface : Color.FromArgb(252, 249, 243), Padding = new Padding(20, 8, 12, 8), Margin = new Padding(0) };
+            BackColor = Color.FromArgb(252, 249, 243), Padding = new Padding(20, 8, 12, 8), Margin = new Padding(0) };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _pageTitle = new Label { Font = LapkaTheme.Font(17, true), ForeColor = LapkaTheme.Text,
@@ -257,7 +212,7 @@ public sealed partial class MainForm : ScalableForm
         _noticeButton = new Button { Text = "Уведомления", AutoSize = true, Height = 36, Margin = new Padding(4, 2, 0, 0) };
         LapkaTheme.StyleButton(_noticeButton);
         _noticeButton.Click += (_, _) => ShowNotifications();
-        if (!_isAdmin) { _noticeButton.Visible = false; _timeValueLabel.Font = LapkaTheme.Font(15, true);
+        { _noticeButton.Visible = false; _timeValueLabel.Font = LapkaTheme.Font(15, true);
             _pageTitle.Font = LapkaTheme.Font(30, true); _pageTitle.ForeColor = Color.FromArgb(50, 21, 37); }
         info.Controls.Add(_timeValueLabel); info.Controls.Add(_speedValueLabel); info.Controls.Add(_noticeButton);
         header.Controls.Add(info, 1, 0);
@@ -270,7 +225,6 @@ public sealed partial class MainForm : ScalableForm
         {
             _tabs.SelectedTab = target;
             SetPageTitle(page);
-            _sidebar?.SelectPage(page);
             _ownerNavigation?.SelectPage(page);
         }
     }
@@ -285,7 +239,7 @@ public sealed partial class MainForm : ScalableForm
             "Статистика" => "Аналитика", "Журнал" => "История", "Управление симуляцией" => "Симуляция", _ => page
         };
         if (_pageTitle.Text != title) _pageTitle.Text = title;
-        float size = overview && !_isAdmin ? (ClientSize.Width < LogicalToDeviceUnits(910) ? 18 : 26) : overview ? 21 : 17;
+        float size = overview ? (ClientSize.Width < LogicalToDeviceUnits(910) ? 18 : 26) : 17;
         if (_pageTitle.Font.Size != size) _pageTitle.Font = LapkaTheme.Font(size, true);
     }
 
@@ -416,7 +370,6 @@ public sealed partial class MainForm : ScalableForm
     private void MainForm_Shown(object? sender, EventArgs e)
     {
         LayoutReady = true;
-        _overview?.InitializeLayout();
         // Перестройка после первоначального масштабирования.
         OnClientSizeChanged(EventArgs.Empty);
         RefreshAll();
@@ -461,7 +414,7 @@ public sealed partial class MainForm : ScalableForm
         if (_tickCounter % 10 == 0)
         {
             UpdateStatus();
-            if (_tabs.SelectedTab == _overviewPage) { _overview?.RefreshData(); _ownerOverview?.RefreshData(); }
+            if (_tabs.SelectedTab == _overviewPage) { _ownerOverview?.RefreshData(); }
             if (_tabs.SelectedTab == _analyticsPage) _analytics.RefreshData();
             if (_tabs.SelectedTab == _simulationPage) _simulationWorkspace?.RefreshData();
             UpdateNotifications();
@@ -482,7 +435,7 @@ public sealed partial class MainForm : ScalableForm
     {
         RefreshHeader();
         UpdateStatus();
-        _overview?.RefreshData(); _ownerOverview?.RefreshData();
+        _ownerOverview?.RefreshData();
         if (_tabs.SelectedTab == _analyticsPage) _analytics.RefreshData();
         UpdateNotifications();
         RefreshFeederGrid();
@@ -497,7 +450,7 @@ public sealed partial class MainForm : ScalableForm
 
     private void RefreshCurrentTab()
     {
-        if (_tabs.SelectedTab == _overviewPage) { _overview?.RefreshData(); _ownerOverview?.RefreshData(); }
+        if (_tabs.SelectedTab == _overviewPage) { _ownerOverview?.RefreshData(); }
         else if (_tabs.SelectedTab == _analyticsPage) _analytics.RefreshData();
         else if (_tabs.SelectedTab == _feedersPage)
         {
@@ -522,10 +475,8 @@ public sealed partial class MainForm : ScalableForm
     private void RefreshHeader()
     {
         if (_tabs.SelectedTab == _overviewPage) SetPageTitle(_overviewPage.Text);
-        _timeValueLabel.Text = _system.State.SimulationTime.ToString(_isAdmin ? "dd.MM.yyyy HH:mm:ss" : "HH:mm");
-        _speedValueLabel.Text = !_isAdmin ? (_system.State.SimulationPaused ? "Симуляция на паузе" : $"Симуляция ×{_system.State.SimulationSpeedMultiplier}") : _system.State.SimulationPaused
-            ? "Пауза"
-            : GetSpeedHeaderText(_system.State.SimulationSpeedMultiplier);
+        _timeValueLabel.Text = _system.State.SimulationTime.ToString("HH:mm");
+        _speedValueLabel.Text = _system.State.SimulationPaused ? "Симуляция на паузе" : $"Симуляция ×{_system.State.SimulationSpeedMultiplier}";
     }
 
     private static string GetSpeedHeaderText(int multiplier)
